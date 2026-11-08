@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -60,11 +61,25 @@ def _digest(seq: int, ts: str, kind: str, payload: dict[str, Any], prev_hash: st
 
 
 class AuditLog:
-    """Append-only log. One instance per site."""
+    """Append-only log. One instance per site.
 
-    def __init__(self, path: str | Path | None = None) -> None:
+    ``defer_writes`` moves every file write onto a private single-worker thread.
+    Home Assistant runs inside the event loop and flags any blocking ``open``
+    there (live run 2026-11-08, RL-44), and the trail is appended from callbacks
+    that cannot await. One worker keeps the on-disk order identical to the
+    in-memory chain, which ``verify`` depends on. The record and its hash are
+    still built synchronously, so the log is correct as soon as ``append``
+    returns; only the write to disk is deferred.
+    """
+
+    def __init__(self, path: str | Path | None = None, *, defer_writes: bool = False) -> None:
         self._path = Path(path) if path is not None else None
         self._records: list[AuditRecord] = []
+        self._writer = (
+            ThreadPoolExecutor(max_workers=1, thread_name_prefix="fleetassistant-audit")
+            if defer_writes and self._path is not None
+            else None
+        )
         if self._path is not None and self._path.exists():
             for line in self._path.read_text(encoding="utf-8").splitlines():
                 if line.strip():
@@ -83,11 +98,30 @@ class AuditLog:
             hash=_digest(seq, stamp, kind, payload, prev_hash),
         )
         self._records.append(record)
-        if self._path is not None:
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-            with self._path.open("a", encoding="utf-8") as handle:
-                handle.write(_canonical(record.as_dict()) + "\n")
+        if self._writer is not None:
+            self._writer.submit(self._write, record)
+        else:
+            self._write(record)
         return record
+
+    def _write(self, record: AuditRecord) -> None:
+        """Append one record to the file. Blocking: never call on the event loop."""
+        if self._path is None:
+            return
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        with self._path.open("a", encoding="utf-8") as handle:
+            handle.write(_canonical(record.as_dict()) + "\n")
+
+    def flush(self) -> None:
+        """Wait until every deferred write has reached the file."""
+        if self._writer is not None:
+            self._writer.submit(lambda: None).result()
+
+    def close(self) -> None:
+        """Flush and release the writer thread."""
+        if self._writer is not None:
+            self._writer.shutdown(wait=True)
+            self._writer = None
 
     def records(self) -> tuple[AuditRecord, ...]:
         return tuple(self._records)

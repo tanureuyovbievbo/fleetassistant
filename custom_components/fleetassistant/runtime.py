@@ -8,8 +8,10 @@ repair issues.
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Mapping
 from datetime import timedelta
+from functools import partial
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -33,16 +35,26 @@ from .const import (
 from .dispatch import Dispatcher, MappedPlanSource
 from .executor import Executor
 from .haeo_bridge import contracts
-from .haeo_bridge.apply import ApplyReport, apply_plan
+from .haeo_bridge.apply import ApplyReport, apply_plan, exception_report
 from .haeo_bridge.flows import FlowHaeoDriver
 from .haeo_bridge.ha_port import HomeAssistantFlowPort
 from .haeo_bridge.plan import compile_plan
 from .haeo_bridge.prevalidate import prevalidate
 from .pricing.compiler import price_entity_id, resolve_tariffs
 from .profile.schema import Issue, validate_profile
-from .references import EntitySnapshot, check_references, collect_references, repair_key
+from .references import (
+    EntitySnapshot,
+    Reference,
+    check_references,
+    collect_references,
+    reference_repair_pattern,
+    repair_id,
+    repair_key,
+    stale_reference_repairs,
+)
 from .site import SiteRuntime
 
+_LOGGER = logging.getLogger(__name__)
 
 def _merge_options(profile: dict[str, Any], options: dict[str, Any]) -> tuple[dict[str, Any], list[Issue]]:
     """Apply options-flow overrides to the stored profile."""
@@ -75,8 +87,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     issues: list[Issue] = list(option_issues)
     issues.extend(validate_profile(profile))
 
+    # Reading an existing trail and writing to it are both file I/O, so the log
+    # is built in the executor and writes are deferred (RL-44).
     audit_path = hass.config.path("fleetassistant", f"audit_{entry.entry_id}.jsonl")
-    audit = AuditLog(audit_path)
+    audit = await hass.async_add_executor_job(partial(AuditLog, audit_path, defer_writes=True))
 
     if any(issue.is_error for issue in issues):
         _raise_issues(hass, entry, [i for i in issues if i.is_error][:10], prefix="profile")
@@ -153,11 +167,6 @@ def _check_references(hass: HomeAssistant, entry: ConfigEntry, runtime: SiteRunt
     )
     runtime.issues.extend(issues)
 
-    wanted = {repair_key(reference) for reference in runtime.references}
-    for repair in set(runtime.reference_repairs) - wanted:
-        ir.async_delete_issue(hass, DOMAIN, f"{entry.entry_id}_{repair}")
-    runtime.reference_repairs = []
-
     by_key: dict[str, list[Issue]] = {}
     for issue in issues:
         reference = next((r for r in runtime.references if r.path == issue.path), None)
@@ -165,17 +174,46 @@ def _check_references(hass: HomeAssistant, entry: ConfigEntry, runtime: SiteRunt
             continue
         by_key.setdefault(repair_key(reference), []).append(issue)
 
-    for key in wanted:
-        found = by_key.get(key)
+    repairable = [reference for reference in runtime.references if repair_key(reference) in by_key]
+    runtime.reference_repairs = [repair_key(reference) for reference in repairable]
+
+    refresh = getattr(ir, "async_refresh_issues", None)
+    if refresh is not None:
+        # HA's documented pattern for "one issue per item in the configuration":
+        # everything we do not recreate inside the block is deleted when it ends,
+        # and a repair that is still valid is never deleted, so a user who ignored
+        # it keeps that choice. It also sweeps repairs written before a restart.
+        with refresh(hass, DOMAIN, issue_id_pattern=reference_repair_pattern(entry.entry_id)):
+            _publish_reference_repairs(hass, entry, repairable, by_key)
+        return
+
+    # Compatibility path for Home Assistant versions without issue refreshes
+    # (2026.1.1, our floor, has no ``async_refresh_issues``). A reload has no
+    # memory of the repairs an earlier profile created, so read the registry
+    # instead (RL-45).
+    keep = {repair_id(entry.entry_id, reference) for reference in repairable}
+    existing = [issue_id for domain, issue_id in ir.async_get(hass).issues if domain == DOMAIN]
+    for issue_id in stale_reference_repairs(entry.entry_id, existing, keep):
+        ir.async_delete_issue(hass, DOMAIN, issue_id)
+    _publish_reference_repairs(hass, entry, repairable, by_key)
+
+
+def _publish_reference_repairs(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    repairable: list[Reference],
+    by_key: dict[str, list[Issue]],
+) -> None:
+    """Create or update one repair per reference that is currently broken."""
+    for reference in repairable:
+        found = by_key.get(repair_key(reference))
         if not found:
-            ir.async_delete_issue(hass, DOMAIN, f"{entry.entry_id}_{key}")
             continue
         first = found[0]
-        runtime.reference_repairs.append(key)
         ir.async_create_issue(
             hass,
             DOMAIN,
-            f"{entry.entry_id}_{key}",
+            repair_id(entry.entry_id, reference),
             is_fixable=False,
             severity=ir.IssueSeverity.ERROR if first.is_error else ir.IssueSeverity.WARNING,
             translation_key="entity_reference",
@@ -391,7 +429,11 @@ async def _apply_profile(hass: HomeAssistant, entry: ConfigEntry, runtime: SiteR
     asked for.
     """
     driver = FlowHaeoDriver(HomeAssistantFlowPort(hass))
-    report: ApplyReport = await hass.async_add_executor_job(apply_plan, driver, runtime.plan)
+    try:
+        report: ApplyReport = await hass.async_add_executor_job(apply_plan, driver, runtime.plan)
+    except Exception as exc:  # noqa: BLE001 - a bridge bug must never fail the entry (RL-43)
+        _LOGGER.exception("Applying the plan to HAEO raised; the site keeps running without a write")
+        report = exception_report(exc)
 
     runtime.last_apply_status = report.status
     runtime.last_apply_report = report
@@ -441,6 +483,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             await hass.async_add_executor_job(
                 lambda: dispatcher.fail_safe_once(now=dt_util.utcnow(), reason="integration unloading")
             )
+        if runtime.audit is not None:
+            # Deferred writes must land before the entry goes away (C-18).
+            await hass.async_add_executor_job(runtime.audit.flush)
     unloaded = await hass.config_entries.async_unload_platforms(entry, ["sensor"])
     hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
     return unloaded

@@ -15,7 +15,10 @@ from custom_components.fleetassistant.references import (
     Reference,
     check_references,
     collect_references,
+    is_reference_repair,
+    repair_id,
     repair_key,
+    stale_reference_repairs,
 )
 
 EXAMPLES = "site_profiles/examples"
@@ -103,3 +106,46 @@ def test_example_entity_ids_have_a_domain_and_an_object(name: str):
         domain, _, object_id = reference.entity_id.partition(".")
         assert domain and object_id, reference
         assert domain in {"sensor", "calendar", "number", "switch", "climate", "select", "input_number"}
+
+
+def test_repair_ids_live_in_the_entry_namespace():
+    reference = Reference("sensor.live_load_forecast", "forecast", "$.a", "load")
+
+    assert repair_id("01ENTRY", reference) == "01ENTRY_reference_sensor_live_load_forecast"
+    assert is_reference_repair("01ENTRY", "01ENTRY_reference_sensor_live_load_forecast")
+    # Another entry's repair, and our other repair families, are not reference repairs.
+    assert not is_reference_repair("01ENTRY", "01OTHER_reference_sensor_live_load_forecast")
+    assert not is_reference_repair("01ENTRY", "01ENTRY_plan_0")
+    assert not is_reference_repair("01ENTRY", "01ENTRY_profile_3")
+
+
+def test_a_stale_repair_is_found_from_the_registry_not_from_memory():
+    # RL-45: the profile that created the repair may have been replaced in a
+    # previous life of the process, so the runtime remembers nothing about it.
+    reference = Reference("sensor.live_load_forecast", "forecast", "$.a", "load")
+    existing = [
+        "01ENTRY_reference_sensor_replace_me_load_forecast",
+        repair_id("01ENTRY", reference),
+        "01ENTRY_plan_0",
+        "01OTHER_reference_sensor_someone_elses",
+    ]
+
+    stale = stale_reference_repairs("01ENTRY", existing, [repair_id("01ENTRY", reference)])
+
+    assert stale == ("01ENTRY_reference_sensor_replace_me_load_forecast",)
+
+
+def test_a_reference_that_reports_again_keeps_its_repair():
+    reference = Reference("sensor.live_pv_forecast", "forecast", "$.b", "solar")
+    issue_id = repair_id("01ENTRY", reference)
+
+    assert stale_reference_repairs("01ENTRY", [issue_id], [issue_id]) == ()
+
+
+def test_the_sweep_is_scoped_to_one_entry():
+    existing = [
+        "01ENTRY_reference_sensor_gone",
+        "01OTHER_reference_sensor_gone",
+    ]
+
+    assert stale_reference_repairs("01ENTRY", existing, []) == ("01ENTRY_reference_sensor_gone",)

@@ -13,6 +13,7 @@ and raises the repairs; the rules here are testable on a laptop.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -171,9 +172,59 @@ def check_references(
     return issues
 
 
+#: Every reference repair id carries this marker, which is what lets a reload
+#: recognise the repairs *it* owns in a registry it does not remember writing to.
+REFERENCE_REPAIR_PREFIX = "reference_"
+
+
 def repair_key(reference: Reference) -> str:
     """A stable, one-per-reference repair identifier."""
-    return f"reference_{reference.entity_id.replace('.', '_')}"
+    return f"{REFERENCE_REPAIR_PREFIX}{reference.entity_id.replace('.', '_')}"
+
+
+def repair_id(entry_id: str, reference: Reference) -> str:
+    """The issue id of one reference repair.
+
+    Issue ids are global to the domain, so the config entry id is part of the id:
+    two fleetassistant sites in one Home Assistant must not fight over a repair.
+    """
+    return f"{entry_id}_{repair_key(reference)}"
+
+
+def reference_repair_pattern(entry_id: str) -> str:
+    """A regex that selects this entry's reference repairs in the issue registry.
+
+    Home Assistant matches it from the start of the issue id, so the trailing
+    separator matters: ``…_reference_`` must not also select a repair family we add
+    later whose name starts with the same letters.
+    """
+    return rf"^{re.escape(entry_id)}_{REFERENCE_REPAIR_PREFIX}"
+
+
+def is_reference_repair(entry_id: str, issue_id: str) -> bool:
+    """Whether this issue id belongs to a reference repair of this entry."""
+    return issue_id.startswith(f"{entry_id}_{REFERENCE_REPAIR_PREFIX}")
+
+
+def stale_reference_repairs(
+    entry_id: str, existing: Iterable[str], keep: Iterable[str]
+) -> tuple[str, ...]:
+    """The reference repairs this entry created that no reference needs any more.
+
+    A reload has no memory of the repairs an *earlier* profile created — that
+    memory lives in Home Assistant's issue registry, not in our runtime state
+    (RL-45: a repair for the placeholder profile's ``sensor.replace_me_load_forecast``
+    survived every reload). So the sweep is driven by what the registry holds: any
+    issue under this entry's reference namespace that is not in ``keep`` is stale.
+    """
+    wanted = set(keep)
+    return tuple(
+        sorted(
+            issue_id
+            for issue_id in existing
+            if is_reference_repair(entry_id, issue_id) and issue_id not in wanted
+        )
+    )
 
 
 def _mapping(value: Any) -> Mapping[str, Any]:
