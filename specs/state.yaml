@@ -28,8 +28,9 @@ next_action: >-
   tree is clean; nothing is pushed. New since the commits: epic e14
   (`specs/epics/e14-forecast-sources/epic.md`) for forecast sources — HAFO's contract is
   source-verified (F-098..F-102, S-057..S-060) and documented in D04 / LIVE_TESTING, but
-  the live half waits on statistics on the VM (RL-54), and the stale-forecast guard it
-  calls for is RL-53.
+  the live half waits on statistics on the VM (RL-54). Its S3 is now done: a forecast
+  that is older than its bound, or entirely in the past, raises a repair instead of
+  passing silently (RL-53 closed).
 
 previous_next_action: >
   Decide the version scheme (recommendation on the table: manifest/const/pyproject to
@@ -37,6 +38,20 @@ previous_next_action: >
   exists yet), then write D01, D11 and D12 from the built system.
 
 implemented:
+  - date: 2026-11-08
+    summary: >
+      RL-53 closed (e14 S3): forecast references now carry a `max_age` (2 h default,
+      `references.FORECAST_MAX_AGE`) and are judged on the freshest signal their source
+      publishes — `last_forecast_update` where it exists (HAFO), the point span
+      otherwise — raising `entity_forecast_stale` (warning) or `entity_forecast_expired`
+      (every point in the past). Parsing lives in HA-free `forecast_bounds` /
+      `parse_timestamp`, so it is tested without a Home Assistant instance. Nine unit
+      tests. Residuals kept on RL-53: the bound is a heuristic no source has been
+      measured against, and a forecast shorter than the horizon still passes. Live-verified
+      on the VM: an injected old `last_forecast_update` raised `entity_forecast_stale` and a
+      fresh signal removed it, and the test bed's own static forecast was flagged from its
+      point span (F-103). 343 tests pass, ruff clean.
+    entry: docs/updates/2026-11-08-forecast-staleness.md
   - date: 2026-11-08
     summary: >
       RL-45 closed: a reference repair created by an earlier profile no longer

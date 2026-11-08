@@ -133,6 +133,9 @@ HORIZON_ENTITY_KEY: Final = "value"
 #: Time-series points inside a ``forecast`` attribute name their boundary
 #: ``time`` (ISO 8601). ``n + 1`` points describe ``n`` periods.
 FORECAST_ATTRIBUTE: Final = "forecast"
+#: Optional freshness signal. HAFO publishes this; a source without it is judged
+#: on the span of its own points (RL-53).
+FORECAST_UPDATED_ATTRIBUTE: Final = "last_forecast_update"
 FORECAST_BOUNDARY_KEY: Final = "time"
 FORECAST_VALUE_KEY: Final = "value"
 FORECAST_MIN_BOUNDARIES: Final = 2
@@ -243,6 +246,7 @@ __all__ = [
     "FORECAST_ATTRIBUTE",
     "FORECAST_BOUNDARY_KEY",
     "FORECAST_MIN_BOUNDARIES",
+    "FORECAST_UPDATED_ATTRIBUTE",
     "FORECAST_VALUE_KEY",
     "HAEO_DEFAULT_RELAX_INFEASIBLE",
     "HAEO_DOMAIN",

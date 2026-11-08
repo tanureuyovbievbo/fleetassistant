@@ -76,8 +76,17 @@ Two requirements a HAFO source must meet, both from HAFO's own code (F-101):
   a state-only sensor (a `template` sensor without `state_class`) yields an
   empty forecast, which our reference check reports as `entity_no_forecast`;
 - the forecast only covers `history_days` x 24 hourly points shifted forward,
-  so the profile's horizon must not be longer than that, and staleness is not
-  checked yet (RL-53).
+  so the profile's horizon must not be longer than that.
+
+What we do check (added 2026-11-08, RL-53): every forecast reference carries a
+`max_age` (2 h by default) and is judged on the freshest signal the source
+publishes — HAFO's own `last_forecast_update` when present, otherwise the span of
+its points. A series that was last refreshed longer ago than the bound raises
+`entity_forecast_stale` (a warning: planning on a late forecast still beats not
+planning), and a series whose every point is in the past raises
+`entity_forecast_expired`. A source that publishes no parseable times is not
+judged, so an unusual integration loses this check rather than its setup. What is
+still not checked: whether the forecast reaches the end of the horizon.
 
 Units are not a problem at the bridge: HAEO converts power to kW itself
 (`_POWER_TO_KW`, F-102), so a HAFO sensor mirroring a W source works.

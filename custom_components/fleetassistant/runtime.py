@@ -47,6 +47,8 @@ from .references import (
     Reference,
     check_references,
     collect_references,
+    forecast_bounds,
+    parse_timestamp,
     reference_repair_pattern,
     repair_id,
     repair_key,
@@ -144,7 +146,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
-_REFERENCE_CODES = frozenset({"entity_missing", "entity_unavailable", "entity_no_forecast", "calendar_domain_mismatch"})
+_REFERENCE_CODES = frozenset(
+    {
+        "entity_missing",
+        "entity_unavailable",
+        "entity_no_forecast",
+        "entity_forecast_expired",
+        "entity_forecast_stale",
+        "calendar_domain_mismatch",
+    }
+)
 
 
 def _published_price_ids(runtime: SiteRuntime) -> set[str]:
@@ -314,7 +325,15 @@ def _snapshot(hass: HomeAssistant, entity_id: str) -> EntitySnapshot | None:
     forecast = state.attributes.get(contracts.FORECAST_ATTRIBUTE) or []
     points = len(forecast) if isinstance(forecast, (list, tuple)) else 0
     unit = state.attributes.get("unit_of_measurement")
-    return EntitySnapshot(state=state.state, forecast_points=points, unit=unit)
+    first_point, last_point = forecast_bounds(forecast)
+    return EntitySnapshot(
+        state=state.state,
+        forecast_points=points,
+        unit=unit,
+        first_point=first_point,
+        last_point=last_point,
+        updated_at=parse_timestamp(state.attributes.get(contracts.FORECAST_UPDATED_ATTRIBUTE)),
+    )
 
 
 def _consent_granted(profile: dict[str, Any]) -> bool:

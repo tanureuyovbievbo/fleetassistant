@@ -88,17 +88,17 @@ epics:
   e14:
     status: in-progress
     note: >
-      Forecast sources. S1 and S4 are done: HAFO's contract is source-verified
-      (F-098..F-102, S-057..S-060) and the supported shapes are documented in D04
-      and LIVE_TESTING. Nothing has been installed: HAFO's only engine reads
-      recorder long-term statistics (F-101), so the VM's `template` test bed
-      cannot feed it until a source sensor has `state_class` and a day of
-      statistics (S2, RL-54). S3 (stale-forecast guard) is the real gap: a frozen
-      forecast passes every check we have today (RL-53).
+      Forecast sources. S1, S3 and S4 are done: HAFO's contract is source-verified
+      (F-098..F-102, S-057..S-060), the supported shapes are documented in D04 and
+      LIVE_TESTING, and a forecast that is old or entirely in the past now raises
+      a repair instead of passing silently (RL-53). Nothing has been installed:
+      HAFO's only engine reads recorder long-term statistics (F-101), so the VM's
+      `template` test bed cannot feed it until a source sensor has `state_class`
+      and a day of statistics (S2, RL-54).
     stories:
       S1-source-verify: { status: done, note: "F-098..F-102, S-057..S-060" }
       S2-live-hafo: { status: todo, note: "needs statistics on the VM, then a helper sensor and a profile" }
-      S3-stale-forecast-guard: { status: todo, note: "max age per forecast reference + repair code (RL-53)" }
+      S3-stale-forecast-guard: { status: done, note: "max age per forecast reference + two repair codes (RL-53)" }
       S4-source-matrix: { status: done, note: "D04 forecast sources table, LIVE_TESTING section" }
       S5-fixture: { status: todo, note: "recorded HAFO snapshot for offline checks" }
       S6-review-gate: { status: todo }

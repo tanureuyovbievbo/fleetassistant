@@ -5,6 +5,14 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Fixed
+- A forecast that is old, or entirely in the past, is now reported instead of
+  used silently: every forecast reference carries a `max_age` (2 h default) and
+  is judged on the freshest signal its source publishes — `last_forecast_update`
+  where it exists (HAFO does), the span of the points otherwise — raising
+  `entity_forecast_stale` or `entity_forecast_expired` through the existing
+  per-reference repair. A source that publishes no parseable times is not judged.
+  Verified on the VM (F-103): an injected old `last_forecast_update` raised the repair
+  and a fresh one removed it (RL-53, e14 S3, `docs/updates/2026-11-08-forecast-staleness.md`).
 - Forecast sources are documented and one is source-verified: HAFO (domain `hafo`, MIT,
   HACS-default) publishes `[{"time", "value"}]` — the boundary key HAEO reads — and
   mirrors the source unit and device class, so its helper sensors are drop-in

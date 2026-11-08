@@ -22,7 +22,7 @@ tasks:
     title: Max-age bound for forecast references plus a repair code and a test that fails on a stale forecast
     outputs: [custom_components/fleetassistant/references.py, tests/unit/]
     verify: "pytest tests/unit -k reference and a deliberately old snapshot produces the new repair code."
-    status: todo
+    status: done
   - id: e14-t04
     story: S4
     owner: architect
