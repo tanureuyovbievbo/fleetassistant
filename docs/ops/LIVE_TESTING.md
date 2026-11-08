@@ -279,6 +279,23 @@ references, tariffs, payload shapes — must pass on `replayed` data exactly as 
 invalidated by a Home Assistant, HAEO or device-pack version bump; nothing in a future
 "verified" claim should be a boolean a human edits.
 
+### Forecast sources and HAFO
+
+The test bed uses `template` sensors, so its forecasts are simulated like
+everything else here (RL-52). HAFO (`https://github.com/hass-energy/hafo`)
+is the first external forecast source we have read: it publishes
+`[{"time", "value"}]`, exactly the key HAEO reads, and mirrors the source
+unit. It has not been run on the VM, for a concrete reason — its only engine
+(`historical_shift`) reads recorder long-term statistics (F-101), and a
+`template` sensor without `state_class` has none, so the helper would publish
+an empty forecast and our reference check would reject it
+(`entity_no_forecast`).
+
+To exercise it here later: give the source sensor a `state_class`, let
+statistics accumulate for at least `history_days`, create a HAFO helper over
+it, point `forecast_entity` at the helper, and expect the profile horizon to
+be no longer than the helper's output (e14 S2).
+
 ## Rollback
 
 One layer at a time, never all four (`docs/ops/VERSION_MATRIX.md`):

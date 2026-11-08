@@ -12,7 +12,7 @@ releases:
     epics: [e00, e01, e02, e03]
   - id: R1-integration-v1
     goal: HACS-installable v1 integration (profile, bridge, pricing, adapters, telemetry) on a reference site.
-    epics: [e04, e05, e06, e07]
+    epics: [e04, e05, e06, e07, e14]
   - id: R1a-live-parity
     goal: >
       Patch on top of R1: the checks that today pass on simulated data also pass on
@@ -118,4 +118,11 @@ epics:
     depends_on: [e04, e06, e07]
     kind: patch+verification
     trigger: a hardware bench is available, or a first real site is named
+  - id: e14
+    slug: e14-forecast-sources
+    deliverable: null
+    title: Forecast sources — HAFO proven end to end, and a stale forecast rejected
+    depends_on: [e04, e05]
+    kind: feature+verification
+    note: source-verified 2026-11-08 (F-098..F-102); live half waits for statistics on the VM
 

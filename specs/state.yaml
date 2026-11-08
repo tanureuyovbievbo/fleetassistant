@@ -25,7 +25,11 @@ next_action: >-
   (0.1.0a1 ladder + ADR-0026) and D01/D11/D12 still wait on a human too. The session's
   work is committed as four commits on top of e0eecd9: 19b4929 test(contract),
   a27761f fix(haeo), 2c9cf80 fix(runtime), 776f159 docs(verification). The working
-  tree is clean; nothing is pushed.
+  tree is clean; nothing is pushed. New since the commits: epic e14
+  (`specs/epics/e14-forecast-sources/epic.md`) for forecast sources — HAFO's contract is
+  source-verified (F-098..F-102, S-057..S-060) and documented in D04 / LIVE_TESTING, but
+  the live half waits on statistics on the VM (RL-54), and the stale-forecast guard it
+  calls for is RL-53.
 
 previous_next_action: >
   Decide the version scheme (recommendation on the table: manifest/const/pyproject to

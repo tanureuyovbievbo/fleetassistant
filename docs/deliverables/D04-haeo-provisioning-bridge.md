@@ -54,6 +54,34 @@
 10. **Contract tests.** Test harness: HA + pinned HAEO in a container. Scenarios: create, idempotent re-apply, update a constant, delete an element, invalid reference rejected before apply, version mismatch. CI matrix per supported HAEO version.
 11. Open questions · Constraint compliance · Change log.
 
+### Forecast sources (planning note, 2026-11-08)
+
+fleetassistant never reads a forecast itself. A profile names an entity
+(`forecast_entity` on a `load` or `solar` element, or `site.haeo.horizon`), the
+bridge passes that entity id to HAEO, and HAEO reads the `forecast` attribute.
+So any integration that publishes the shape HAEO reads is supported by
+construction, and the only work we own is telling the truth about which ones
+have been run.
+
+| Source | Shape | Status |
+| --- | --- | --- |
+| Home Assistant's own forecast attributes (`datetime` boundary) | not what HAEO reads | unsupported until someone converts the key |
+| HAFO (`hass-energy/hafo`, `historical_shift`) | `[{"time": ISO 8601, "value": float}]`, source unit and device class mirrored | **source-verified only** (F-098..F-101); never created on the VM — RL-54 |
+| A vendor or cloud forecast integration | depends on the integration | unverified, one row per vendor and no pack marked verified until there is one |
+
+Two requirements a HAFO source must meet, both from HAFO's own code (F-101):
+
+- the source sensor must produce **long-term statistics**, because the engine
+  calls `statistics_during_period(..., "hour", ..., {"mean"})`, not states;
+  a state-only sensor (a `template` sensor without `state_class`) yields an
+  empty forecast, which our reference check reports as `entity_no_forecast`;
+- the forecast only covers `history_days` x 24 hourly points shifted forward,
+  so the profile's horizon must not be longer than that, and staleness is not
+  checked yet (RL-53).
+
+Units are not a problem at the bridge: HAEO converts power to kW itself
+(`_POWER_TO_KW`, F-102), so a HAFO sensor mirroring a W source works.
+
 ## Stage 3 — Code (engineer, TDD)
 
 - Path: `custom_components/fleetassistant/haeo_bridge/` (versioned submodule, for example `v0_5/`).

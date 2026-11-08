@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "site": {
+    "id": "hafo_forecasts_demo",
+    "name": "Load and PV from HAFO (historical shift)",
+    "timezone": "America/Los_Angeles",
+    "currency": "USD",
+    "notes": "Forecast sources are HAFO helper sensors (https://github.com/hass-energy/hafo), not vendor cloud forecasts. HAFO publishes [{\"time\", \"value\"}] in the forecast attribute, which is the shape HAEO reads (F-099)."
+  },
+  "deployment": {
+    "profile": "gateway_primary",
+    "fail_safe": {
+      "contactor": true,
+      "local_automation": true,
+      "max_hold_minutes": 30
+    },
+    "notes": "Example only. Replace every entity id with the forecast helper sensors your HAFO entries created."
+  },
+  "consent": {
+    "granted": true,
+    "granted_at": "2026-11-08",
+    "scope": "full_site_dispatch",
+    "subject": "homeowner"
+  },
+  "systems": [
+    {
+      "id": "main",
+      "name": "Detached house",
+      "haeo": {
+        "hub": "House",
+        "horizon": {
+          "mode": "preset",
+          "preset_days": 2
+        }
+      },
+      "elements": [
+        {
+          "id": "grid",
+          "kind": "grid",
+          "import_limit_kw": 24.0,
+          "export_limit_kw": 12.0
+        },
+        {
+          "id": "solar",
+          "kind": "solar",
+          "peak_kw": 8.0,
+          "forecast_entity": "sensor.roof_pv_forecast"
+        },
+        {
+          "id": "battery",
+          "kind": "battery",
+          "capacity_kwh": 20.0,
+          "initial_soc_pct": 50,
+          "max_charge_kw": 8.0,
+          "max_discharge_kw": 8.0,
+          "min_soc_pct": 10,
+          "max_soc_pct": 95,
+          "degradation_cost": {
+            "currency_per_kwh": 0.03,
+            "source": "PLACEHOLDER internal assumption; replace with a sourced model"
+          }
+        },
+        {
+          "id": "house",
+          "kind": "load",
+          "forecast_entity": "sensor.house_load_forecast"
+        }
+      ],
+      "connections": [
+        {
+          "from": "grid",
+          "to": "house"
+        },
+        {
+          "from": "solar",
+          "to": "house"
+        },
+        {
+          "from": "battery",
+          "to": "house"
+        }
+      ]
+    }
+  ],
+  "controls": [],
+  "pricing": {
+    "provider": {
+      "type": "flat",
+      "currency_per_kwh": 0.34
+    },
+    "notes": "PLACEHOLDER flat rate; a real profile uses a tariff source that cites its schedule."
+  },
+  "rule_packs": []
+}

@@ -1,0 +1,46 @@
+# Owner = role, never a model. Status: todo | doing | done | blocked
+schema_version: 1
+epic: e14
+tasks:
+  - id: e14-t01
+    story: S1
+    owner: source-verifier
+    title: Source-verify HAFO's contract (domain, entry keys, attributes, payload shape, unit mirroring, recorder source)
+    outputs: [docs/verification/FACTS_LEDGER.md, docs/verification/SOURCES.md]
+    verify: "F-098..F-101 cite HAFO files, not its README alone."
+    status: done
+  - id: e14-t02
+    story: S2
+    owner: engineer
+    title: Create a HAFO helper over a statistics-capable sensor on the VM and feed a HAEO element with it
+    outputs: [docs/ops/LIVE_TESTING.md, docs/verification/FACTS_LEDGER.md]
+    verify: "sensor.optimizer_status is success and the HAFO forecast point count is recorded."
+    status: todo
+  - id: e14-t03
+    story: S3
+    owner: engineer
+    title: Max-age bound for forecast references plus a repair code and a test that fails on a stale forecast
+    outputs: [custom_components/fleetassistant/references.py, tests/unit/]
+    verify: "pytest tests/unit -k reference and a deliberately old snapshot produces the new repair code."
+    status: todo
+  - id: e14-t04
+    story: S4
+    owner: architect
+    title: Forecast-source matrix in D04 and LIVE_TESTING, marked run vs read
+    outputs: [docs/deliverables/D04-haeo-provisioning-bridge.md, docs/ops/LIVE_TESTING.md]
+    verify: "Every row says run or read, with an F-ID."
+    status: done
+  - id: e14-t05
+    story: S5
+    owner: engineer
+    title: Recorded HAFO snapshot fixture exercising check_references and preflight offline
+    outputs: [tests/fixtures/, tests/unit/]
+    verify: "pytest passes without a HA instance."
+    status: todo
+  - id: e14-t06
+    story: S6
+    owner: reviewer
+    title: Review and gate; close or narrow RL-53 and RL-54
+    outputs: [docs/verification/REVIEW_LATER.md]
+    verify: "RL-53 and RL-54 closed or narrowed with evidence."
+    status: todo

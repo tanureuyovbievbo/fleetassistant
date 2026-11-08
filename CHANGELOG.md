@@ -5,6 +5,14 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Fixed
+- Forecast sources are documented and one is source-verified: HAFO (domain `hafo`, MIT,
+  HACS-default) publishes `[{"time", "value"}]` — the boundary key HAEO reads — and
+  mirrors the source unit and device class, so its helper sensors are drop-in
+  `forecast_entity` values. Recorded as F-098..F-102, S-057..S-060, with the D04
+  forecast-source matrix, a LIVE_TESTING section, and `site_profiles/examples/hafo_forecasts.json`.
+  Not yet run live: HAFO's only engine reads recorder long-term statistics, which the VM's
+  `template` test bed does not produce (RL-54). New epic e14, and a new review row RL-53
+  for the missing stale-forecast guard.
 - New patch epic `e13-live-verified-parity` (release `R1a-live-parity`): the checks that
   pass on the simulated VM bed must pass unchanged on live-verified data — replayed
   real-site snapshots offline first, then a hardware bench — and every "verified"
