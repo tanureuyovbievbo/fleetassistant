@@ -50,6 +50,10 @@ class EntryRecord:
     title: str
     options: dict[str, Any] = field(default_factory=dict)
     subentries: tuple[SubentryRecord, ...] = ()
+    #: HAEO keeps its hub settings in the entry *data*, not in the options dict
+    #: (live 2026-11-08: ``options == {}`` while ``data`` carried ``common`` and
+    #: ``advanced``) — F-093.
+    data: dict[str, Any] = field(default_factory=dict)
 
     def subentries_of_type(self, subentry_type: str) -> tuple[SubentryRecord, ...]:
         return tuple(s for s in self.subentries if s.subentry_type == subentry_type)
@@ -256,6 +260,10 @@ class FlowHaeoDriver:
             }
             for subentry in record.subentries
             if subentry.subentry_type not in contracts.NON_ELEMENT_SUBENTRY_TYPES
+            # Policy rules live in one shared subentry that the policy flow appends
+            # to; ``upsert_policy`` owns it, so it is not part of the element diff
+            # (RL-46).
+            and subentry.subentry_type != contracts.POLICY_TYPE
         }
 
     def create_element(self, hub: str, element: ElementPlan) -> None:
@@ -275,6 +283,58 @@ class FlowHaeoDriver:
             data,
             subentry_id=subentry.subentry_id,
         )
+
+    def upsert_policy(self, hub: str, element: ElementPlan) -> bool:
+        """Make HAEO's ``Policies`` subentry hold exactly this policy element's rules.
+
+        Returns True when a write happened. HAEO's policy flow adds **one rule per
+        submission** into a single shared subentry (F-087), so the rules cannot go
+        through the element diff like the others: the same subentry is not an
+        element, its title is fixed, and a partial update is impossible. When the
+        rules change the subentry is replaced as a whole — deliberate, because a
+        rule that is edited in place is indistinguishable from one that was never
+        written, and a stale rule would price the wrong flow (RL-46).
+        """
+        record = self._entry(hub)
+        wanted = [fields.policy_rule_stored(rule) for rule in element.flat.get(contracts.POLICY_RULES_FIELD) or []]
+        if not wanted:
+            return False
+        subentry = self._policy_subentry(record)
+        desired = {
+            contracts.CONF_ELEMENT_TYPE: contracts.POLICY_TYPE,
+            contracts.CONF_NAME: subentry.title if subentry is not None else contracts.POLICY_TYPE,
+            contracts.POLICY_RULES_FIELD: wanted,
+        }
+        if subentry is not None:
+            stored = {**dict(subentry.data), contracts.POLICY_RULES_FIELD: self._policy_rules(record)}
+            if stored == desired:
+                return False
+        if subentry is not None:
+            # Replace the rules in place: HAEO's flow can only append, and a
+            # remove/re-add would lose the subentry identity for a human who is
+            # looking at it (RL-46).
+            # HAEO's stored policy schema needs the top-level ``element_type`` and
+            # ``name`` as well; replacing only ``rules`` made HAEO exclude the
+            # subentry with "failed config validation" (F-090).
+            self._await(self._port.update_subentry(record.entry_id, subentry.subentry_id, desired))
+            self.log.append(f"subentry:{contracts.POLICY_TYPE}:{element.name}")
+            return True
+        for rule in element.flat.get(contracts.POLICY_RULES_FIELD) or []:
+            self._drive_subentry_flow(record.entry_id, contracts.POLICY_TYPE, fields.policy_rule_payload(rule))
+        return True
+
+    def _policy_subentry(self, record: EntryRecord) -> Any:
+        for subentry in record.subentries:
+            if subentry.subentry_type == contracts.POLICY_TYPE:
+                return subentry
+        return None
+
+    def _policy_rules(self, record: EntryRecord) -> list[dict[str, Any]]:
+        subentry = self._policy_subentry(record)
+        if subentry is None:
+            return []
+        rules = subentry.data.get(contracts.POLICY_RULES_FIELD) or []
+        return [dict(rule) for rule in rules if isinstance(rule, dict)]
 
     def remove_element(self, hub: str, name: str) -> None:
         record = self._entry(hub)
@@ -313,10 +373,10 @@ class FlowHaeoDriver:
 
     def _payload(self, record: EntryRecord, element: ElementPlan) -> dict[str, Any]:
         """Build the subentry payload, resolving the symbolic switchboard target."""
-        data = element.payload()
+        data = element.form_payload()
         if not fields.is_switchboard(element.connection):
             return data
-        data[fields.CONNECTION_FIELD] = fields.connection_target(self._switchboard(record))
+        data[fields.CONNECTION_FIELD] = self._switchboard(record)
         return data
 
     def _switchboard(self, record: EntryRecord) -> str:
@@ -412,7 +472,24 @@ def _hub_plan(options: dict[str, Any], name: str) -> Any:
         preset_days=days or 5,
         forecast_entity=options.get("horizon_forecast_entity"),
         relax_impossible_plans=bool(options.get("relax_infeasible", True)),
+        advanced_mode=bool(options.get("advanced_mode", False)),
+        debounce_seconds=int(options.get("debounce_seconds", contracts.DEFAULT_DEBOUNCE_SECONDS)),
+        record_forecasts=bool(options.get("record_forecasts", False)),
     )
+
+
+def _horizon_value(horizon: dict[str, Any]) -> Any:
+    """Unwrap a horizon from either shape HAEO can hold it in.
+
+    A hub's options carry HAEO's tagged stored form (``{"value": "7_days"}``),
+    but a form submission echoes the choose-selector wire form
+    (``{"active_choice": "preset", "preset": "7_days"}``), and a test port stores
+    whatever the driver sent (F-074). Accept both.
+    """
+    if "active_choice" in horizon:
+        choice = horizon.get("active_choice")
+        return horizon.get("entity") if choice == "entity" else horizon.get("preset")
+    return horizon.get(contracts.HORIZON_VALUE_KEY)
 
 
 def _hub_options_from(record: EntryRecord) -> dict[str, Any]:
@@ -422,11 +499,13 @@ def _hub_options_from(record: EntryRecord) -> dict[str, Any]:
     options-flow data, so the tagged horizon value has to be unwrapped before it
     can be compared to :meth:`HubPlan.options`.
     """
-    merged = dict(record.options)
+    # HAEO stores the creation data on the entry and the options-flow result next
+    # to it, so both are read; the options win when they overlap (F-093).
+    merged = {**record.data, **record.options}
     common = merged.get(contracts.HUB_SECTION_COMMON) or {}
     advanced = merged.get(contracts.HUB_SECTION_ADVANCED) or {}
     horizon = common.get(contracts.CONF_HORIZON) or {}
-    value = horizon.get(contracts.HORIZON_VALUE_KEY)
+    value = _horizon_value(horizon)
     entity: str | None = None
     preset: str | None = None
     if isinstance(value, list):
@@ -439,6 +518,9 @@ def _hub_options_from(record: EntryRecord) -> dict[str, Any]:
         "horizon_preset": preset,
         "horizon_forecast_entity": entity,
         "relax_infeasible": bool(advanced.get(contracts.CONF_RELAX_INFEASIBLE, contracts.HAEO_DEFAULT_RELAX_INFEASIBLE)),
+        "advanced_mode": bool(advanced.get(contracts.CONF_ADVANCED_MODE, False)),
+        "debounce_seconds": int(advanced.get(contracts.CONF_DEBOUNCE_SECONDS, contracts.DEFAULT_DEBOUNCE_SECONDS)),
+        "record_forecasts": bool(advanced.get(contracts.CONF_RECORD_FORECASTS, False)),
     }
 
 

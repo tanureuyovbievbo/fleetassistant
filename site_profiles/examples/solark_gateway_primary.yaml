@@ -49,6 +49,7 @@ systems:
         capacity_kwh: 30.0
         max_charge_kw: 10.0
         max_discharge_kw: 10.0
+        initial_soc_pct: 50
         min_soc_pct: 10
         max_soc_pct: 98
         vendor: EG4

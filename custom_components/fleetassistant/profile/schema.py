@@ -344,6 +344,7 @@ def _validate_element(c: _Collector, path: str, element: Any) -> tuple[str | Non
     if kind == "battery":
         required += [
             "capacity_kwh",
+            "initial_soc_pct",
             "max_charge_kw",
             "max_discharge_kw",
             "min_soc_pct",
@@ -378,7 +379,8 @@ def _validate_element(c: _Collector, path: str, element: Any) -> tuple[str | Non
             c.error("range", f"{path}.min_soc_pct", "must be lower than max_soc_pct")
         _validate_degradation_cost(c, f"{path}.degradation_cost", element.get("degradation_cost"))
         # Round-trip efficiency as a percentage (0 is a dead battery, 100 is lossless).
-        # HAEO stores it as a 0..1 ratio and multiplies (F-058), so the bridge divides.
+        # HAEO stores the field as a percentage and divides by 100 at load time (F-084),
+        # so the bridge passes it through unchanged; its form rejects anything under 50.
         for key, label in (
             ("charge_efficiency_pct", "charge efficiency"),
             ("discharge_efficiency_pct", "discharge efficiency"),

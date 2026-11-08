@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "site": {
+    "id": "haos_vm_live",
+    "name": "HAOS VM live test",
+    "timezone": "America/Los_Angeles",
+    "currency": "USD"
+  },
+  "deployment": {
+    "profile": "gateway_primary",
+    "fail_safe": {
+      "contactor": true,
+      "local_automation": true,
+      "max_hold_minutes": 30
+    },
+    "notes": "Single-node HAOS 18.4 VM, no physical hardware. Used to prove the HAEO 0.5.0 bridge end to end."
+  },
+  "consent": {
+    "granted": true,
+    "granted_at": "2026-11-08",
+    "scope": "full_site_dispatch",
+    "subject": "homeowner"
+  },
+  "systems": [
+    {
+      "id": "main",
+      "name": "Live house",
+      "haeo": {
+        "hub": "TestHome",
+        "horizon": {
+          "mode": "preset",
+          "preset_days": 7
+        }
+      },
+      "elements": [
+        {
+          "id": "grid",
+          "kind": "grid",
+          "import_limit_kw": 24.0,
+          "export_limit_kw": 12.0,
+          "vendor": "utility"
+        },
+        {
+          "id": "solar",
+          "kind": "solar",
+          "peak_kw": 6.0,
+          "vendor": "virtual",
+          "forecast_entity": "sensor.live_pv_forecast"
+        },
+        {
+          "id": "battery",
+          "kind": "battery",
+          "capacity_kwh": 10.0,
+          "initial_soc_pct": 50,
+          "max_charge_kw": 5.0,
+          "max_discharge_kw": 5.0,
+          "min_soc_pct": 10,
+          "max_soc_pct": 95,
+          "vendor": "virtual",
+          "degradation_cost": {
+            "currency_per_kwh": 0.03,
+            "source": "PLACEHOLDER internal assumption for the live test bed"
+          }
+        },
+        {
+          "id": "house",
+          "kind": "load",
+          "vendor": "virtual",
+          "forecast_entity": "sensor.live_load_forecast"
+        }
+      ],
+      "connections": [
+        {
+          "from": "grid",
+          "to": "house"
+        },
+        {
+          "from": "solar",
+          "to": "house"
+        },
+        {
+          "from": "battery",
+          "to": "house"
+        }
+      ]
+    }
+  ],
+  "controls": [],
+  "pricing": {
+    "provider": {
+      "type": "flat",
+      "currency_per_kwh": 0.31
+    },
+    "notes": "PLACEHOLDER flat rate for the live test bed."
+  },
+  "rule_packs": []
+}

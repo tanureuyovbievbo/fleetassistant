@@ -94,7 +94,11 @@ def test_zero_degradation_cost_is_flagged() -> None:
     assert any("C-14" in warning for warning in inputs.warnings)
 
 
-def test_unverified_formats_are_declared_not_hidden() -> None:
+def test_formats_report_their_verification_state_not_a_default() -> None:
+    from custom_components.fleetassistant.pricing.series import FORECAST_FORMAT_VERIFIED
+
     inputs = compile_price_inputs(example("solark_gateway_primary.yaml"), horizon_start=START, horizon_hours=1)
+    # Input *names* are still our own convention; the *format* was confirmed by a
+    # live HAEO reading the forecast attribute (2026-11-08, F-087).
     assert inputs.metadata["input_names_verified"] is False
-    assert inputs.entities["price_import"]["format_verified"] is False
+    assert inputs.entities["price_import"]["format_verified"] is FORECAST_FORMAT_VERIFIED is True

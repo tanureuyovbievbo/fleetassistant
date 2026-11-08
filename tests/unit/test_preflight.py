@@ -23,11 +23,14 @@ def test_a_gateway_profile_compiles_and_reports_its_references():
     assert "number.solark_export_limit_kw" in report.references
 
 
-def test_an_applyable_profile_is_still_blocked_by_the_unverified_element_map():
+def test_an_applyable_profile_is_blocked_only_by_kinds_without_an_element():
+    # The live verification gate closed on 2026-11-08; what still blocks a shipped
+    # example is a profile kind HAEO 0.5.0 has no element for (meter/thermostat/
+    # relay), which is a mapping decision, not a contract one (OQ-002).
     report = run_preflight(EXAMPLES / "solark_gateway_primary.yaml", now=NOW)
 
     codes = {issue.code for issue in report.errors}
-    assert "haeo_type_unverified" in codes
+    assert codes == {"haeo_kind_unmapped"}
     assert report.ok is False
 
 
@@ -77,7 +80,7 @@ def test_the_cli_prints_a_human_report(capsys):
     main([str(EXAMPLES / "tesla_cloud_primary.yaml")])
 
     out = capsys.readouterr().out
-    assert "result" in out and "BLOCKED" in out
+    assert "result" in out and "READY" in out
     assert "price price_import" in out
 
 
@@ -86,6 +89,6 @@ def test_every_shipped_example_is_structurally_sound(name):
     report = run_preflight(EXAMPLES / name, now=NOW)
 
     codes = {issue.code for issue in report.errors}
-    # Only the two deliberate gates may block: live verification and unmapped kinds.
-    assert codes <= {"haeo_type_unverified", "haeo_kind_unmapped"}, codes
+    # Only unmapped kinds may block: the live verification gate closed on 2026-11-08.
+    assert codes <= {"haeo_kind_unmapped"}, codes
     assert Path(report.profile_path).name == name

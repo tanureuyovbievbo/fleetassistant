@@ -13,9 +13,10 @@ two agree.
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
-from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
+from homeassistant.components.sensor import SensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -28,6 +29,23 @@ from .pricing.publisher import current_price, price_attributes
 
 INPUT_LABELS = {"price_import": "Import price", "price_export": "Export price"}
 PLATFORM = "sensor"
+
+#: The only price unit HAEO reads (F-092).
+PRICE_UNIT = "$/kWh"
+
+_LOGGER = logging.getLogger(__name__)
+
+
+def _claim_entity_id(registry: er.EntityRegistry, entry: er.RegistryEntry | None, desired: str) -> None:
+    """Move a registered entity to the id the compiled plan references (F-091)."""
+    if entry is None or entry.entity_id == desired:
+        return
+    if registry.async_get(desired) is not None:
+        _LOGGER.warning(
+            "entity id %s is taken; the plan references it and will not resolve", desired
+        )
+        return
+    registry.async_update_entity(entry.entity_id, new_entity_id=desired)
 
 
 async def async_setup_entry(
@@ -48,13 +66,20 @@ async def async_setup_entry(
             continue
         desired = price_entity_id(runtime.site_id, input_name)
         unique_id = f"{entry.entry_id}_{input_name}"
-        registry.async_get_or_create(
+        registry_entry = registry.async_get_or_create(
             PLATFORM,
             DOMAIN,
             unique_id,
-            suggested_object_id=desired.removeprefix(f"{PLATFORM}."),
+            suggested_object_id=desired.partition(".")[2] or desired,
             config_entry=entry,
         )
+        # A suggestion is only a hint: Home Assistant derived
+        # ``sensor.fleetassistant_live_test_price_import`` from the entry title on
+        # the live VM while the compiled plan referenced
+        # ``sensor.fleetassistant_haos_vm_live_price_import``, and HAEO sat in
+        # ``setup_retry`` with "has no reading from sensor.(…)_price_import"
+        # (F-091). The id is part of our contract, so claim it.
+        _claim_entity_id(registry, registry_entry, desired)
         entities.append(
             PriceSensor(
                 runtime=runtime,
@@ -72,7 +97,12 @@ class PriceSensor(SensorEntity):
 
     _attr_should_poll = False
     _attr_has_entity_name = True
-    _attr_device_class = SensorDeviceClass.MONETARY
+    #: HAEO's price unit is literally ``$/kWh`` and it accepts nothing else
+    #: (``core/units.py:UnitOfMeasurement.DOLLAR_PER_KWH``, F-092). A monetary
+    #: device class would force an ISO currency code here, which HAEO rejects with
+    #: "supplied one in USD, which does not convert", so the sensor carries the
+    #: unit and no device class.
+    _attr_device_class = None
     _attr_icon = "mdi:currency-usd"
 
     def __init__(
@@ -88,7 +118,14 @@ class PriceSensor(SensorEntity):
         self._input_name = input_name
         self._attr_unique_id = unique_id
         self._attr_name = INPUT_LABELS.get(input_name, input_name)
-        self._attr_native_unit_of_measurement = currency
+        self._attr_native_unit_of_measurement = PRICE_UNIT
+        if currency != "USD":
+            _LOGGER.warning(
+                "price sensor unit is %s because HAEO only reads %s; currency %s is not converted (F-092)",
+                PRICE_UNIT,
+                PRICE_UNIT,
+                currency,
+            )
         self._attr_device_info = {
             "identifiers": {(DOMAIN, entry_id)},
             "name": NAME,

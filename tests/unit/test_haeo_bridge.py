@@ -44,9 +44,11 @@ def test_compile_plan_from_gateway_example() -> None:
     assert len(plan.connections) == 6
 
 
-def test_compile_plan_keeps_haoe_types_unverified_by_default() -> None:
+def test_compile_plan_takes_its_verification_from_the_live_flag() -> None:
+    from custom_components.fleetassistant.haeo_bridge import fields
+
     plan = compile_plan(example("tesla_cloud_primary.yaml"))
-    assert plan.type_map.verified is False
+    assert plan.type_map.verified is fields.ELEMENT_FIELDS_LIVE_VERIFIED
     modelled = {e.kind: e.haeo_type for e in plan.elements}
     assert modelled["grid"] == "grid"
     assert modelled["battery"] == "battery"
@@ -56,7 +58,9 @@ def test_compile_plan_keeps_haoe_types_unverified_by_default() -> None:
 
 
 def test_prevalidate_blocks_unverified_types() -> None:
-    plan = compile_plan(example("tesla_cloud_primary.yaml"))
+    plan = compile_plan(
+        example("tesla_cloud_primary.yaml"), HaeoTypeMap(types=dict(DEFAULT_TYPE_MAP), verified=False)
+    )
     codes = {issue.code for issue in prevalidate(plan)}
     assert "haeo_type_unverified" in codes
 
@@ -74,7 +78,8 @@ def test_prevalidate_accepts_a_verified_type_map() -> None:
 
 def test_unverified_plan_is_blocked_and_nothing_is_applied() -> None:
     driver = InMemoryHaeoDriver()
-    report = apply_plan(driver, compile_plan(example("tesla_cloud_primary.yaml")))
+    unverified = HaeoTypeMap(types=dict(DEFAULT_TYPE_MAP), verified=False)
+    report = apply_plan(driver, compile_plan(example("tesla_cloud_primary.yaml"), unverified))
     assert report.status == "blocked"
     assert driver.calls == []
     assert any(issue.code == "haeo_type_unverified" for issue in report.issues)
@@ -86,8 +91,12 @@ def test_apply_creates_hub_and_elements() -> None:
     report = apply_plan(driver, plan)
     assert report.status == "applied"
     assert "solark_house" in driver.hubs
-    assert set(driver.elements["solark_house"]) == {e.name for e in plan.elements}
+    modelled = {e.name for e in plan.elements if e.haeo_type != "policy"}
+    policies = [e for e in plan.elements if e.haeo_type == "policy"]
+    assert set(driver.elements["solark_house"]) == modelled
     assert len(report.operations) == 1 + len(plan.elements)
+    # Policy rules share one HAEO subentry, so they are written through upsert.
+    assert driver.policies["solark_house"] == [fields.policy_rule_stored(r) for r in policies[0].flat["rules"]]
 
 
 def test_every_connected_element_points_at_the_hub_switchboard() -> None:
@@ -131,29 +140,31 @@ def test_battery_fields_are_sectioned_and_tagged() -> None:
     plan = compile_plan(example("solark_gateway_primary.yaml"), VERIFIED_MAP)
     battery = next(e for e in plan.elements if e.name == "battery")
     assert battery.sections["storage"]["capacity"] == {"type": "constant", "value": 30.0}
-    # HAEO's *_percentage fields are 0..1 ratios, so 10 % must leave as 0.1 (F-053).
-    assert battery.sections["limits"]["min_charge_percentage"]["value"] == 0.1
+    # HAEO's *_percentage fields carry percentages: it divides by 100 when it loads
+    # them (F-084), so 10 % must leave as 10 — sending 0.1 would mean 0.1 %.
+    assert battery.sections["limits"]["min_charge_percentage"]["value"] == 10.0
     assert battery.sections["power_limits"]["max_power_target_source"]["value"] == 10.0
     # HAEO's own form default, written explicitly rather than left implicit.
     assert battery.sections["advanced"]["charge_limit_cost"]["value"] == 100.0
     assert battery.profile_extras["degradation_cost"]["currency_per_kwh"] == 0.03
 
 
-def test_battery_efficiency_is_a_ratio_and_never_omitted() -> None:
-    """HAEO computes ``output = input * efficiency`` and defaults the field to 95.0.
+def test_battery_efficiency_is_a_percentage_and_never_omitted() -> None:
+    """HAEO stores efficiency as a percentage and divides by 100 at load time (F-084).
 
-    Under that maths 95.0 would create energy, so we must always write the field
-    (F-057..F-059, RL-19)."""
+    Its form rejects anything outside 50..100 (F-085), which is what the live run hit
+    when we sent a ratio — so the field must carry 92.5, and it must always be written
+    (RL-19)."""
     profile = example("solark_gateway_primary.yaml")
     battery = next(e for e in profile["systems"][0]["elements"] if e["kind"] == "battery")
     battery["charge_efficiency_pct"] = 92.5
 
     element = next(e for e in compile_plan(profile, VERIFIED_MAP).elements if e.name == "battery")
     efficiency = element.sections["efficiency"]
-    assert efficiency["efficiency_source_target"] == {"type": "constant", "value": 0.925}
+    assert efficiency["efficiency_source_target"] == {"type": "constant", "value": 92.5}
     # 92.5 % is unconventional for the other direction too, so the schema warns but
-    # still compiles; the discharge default stays a sane ratio, never 95.0.
-    assert efficiency["efficiency_target_source"] == {"type": "constant", "value": 0.95}
+    # still compiles; the discharge default stays the conventional 95 %.
+    assert efficiency["efficiency_target_source"] == {"type": "constant", "value": 95.0}
 
 
 def test_efficiency_outside_a_percentage_is_rejected() -> None:
@@ -274,3 +285,16 @@ def test_policy_rule_naming_an_unknown_element_blocks() -> None:
     ]
     issues = prevalidate(replace(plan, elements=tuple(elements)))
     assert "dangling_connection" in {i.code for i in issues}
+
+
+def test_a_battery_without_a_starting_soc_is_caught_before_an_apply() -> None:
+    """prevalidate must name the field HAEO will reject (F-083)."""
+    profile = example("solark_gateway_primary.yaml")
+    battery = next(e for e in profile["systems"][0]["elements"] if e["kind"] == "battery")
+    battery.pop("initial_soc_pct")
+    plan = compile_plan(profile, HaeoTypeMap(verified=True))
+
+    codes = {(issue.code, issue.path) for issue in prevalidate(plan)}
+    assert any(code == "haeo_field_missing" for code, _ in codes)
+    element = next(e for e in plan.elements if e.kind == "battery")
+    assert ("storage", "initial_charge_percentage") in element.missing_fields

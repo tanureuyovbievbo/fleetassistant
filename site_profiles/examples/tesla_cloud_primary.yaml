@@ -42,6 +42,7 @@ systems:
         capacity_kwh: 27.0
         max_charge_kw: 5.0
         max_discharge_kw: 5.0
+        initial_soc_pct: 50
         min_soc_pct: 5
         max_soc_pct: 100
         vendor: Tesla

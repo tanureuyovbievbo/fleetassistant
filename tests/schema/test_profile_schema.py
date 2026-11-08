@@ -111,3 +111,15 @@ def test_an_export_curve_is_accepted() -> None:
     profile = deep_copy(example("tesla_cloud_primary.yaml"))
     profile["pricing"]["export"] = {"currency_per_kwh": 0.05, "hour_multipliers": [1.0] * 24}
     assert _codes(profile) == set()
+
+
+def test_a_battery_must_declare_its_starting_soc() -> None:
+    # HAEO's StorageSocConfig has no default for initial_charge_percentage, so an
+    # apply without it stops at ``required key not provided at
+    # 'storage.initial_charge_percentage'`` (live 2026-11-08, F-083).
+    profile = example("solark_gateway_primary.yaml")
+    battery = next(e for e in profile["systems"][0]["elements"] if e["kind"] == "battery")
+    battery.pop("initial_soc_pct")
+
+    issues = validate_profile(profile)
+    assert any(i.is_error and "initial_soc_pct" in i.path for i in issues)

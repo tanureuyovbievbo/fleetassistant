@@ -31,6 +31,43 @@ from custom_components.fleetassistant.haeo_bridge.plan import (
 )
 
 
+def _stored(value: Any) -> Any:
+    """What HAEO stores for a choose-selector value.
+
+    Mirrors ``haeo.flows.field_schema.preprocess_choose_selector_input``: the form
+    wire shape (``{"active_choice": "entity", "entity": [...]}``) is converted back
+    to the tagged stored shape (``{"type": "entity", "value": [...]}``) before the
+    subentry is saved, and a ``none`` choice is dropped.
+    """
+    if isinstance(value, dict) and "active_choice" in value:
+        choice = value["active_choice"]
+        if choice == "none":
+            return None
+        if choice == "entity":
+            raw = value.get("entity")
+            raw = [raw] if isinstance(raw, str) else list(raw or [])
+            return {"type": "entity", "value": raw}
+        return {"type": "constant", "value": value.get("constant")}
+    return value
+
+
+def _normalise_sections(data: dict[str, Any]) -> dict[str, Any]:
+    """Round-trip a submitted element payload through HAEO's storage."""
+    stored: dict[str, Any] = {}
+    for key, value in data.items():
+        if key == fields.CONNECTION_FIELD and isinstance(value, str):
+            stored[key] = fields.connection_target(value)
+            continue
+        if isinstance(value, dict) and "active_choice" not in value:
+            section = {k: _stored(v) for k, v in value.items()}
+            stored[key] = {k: v for k, v in section.items() if v is not None}
+            continue
+        normalised = _stored(value)
+        if normalised is not None:
+            stored[key] = normalised
+    return stored
+
+
 class FakeFlowPort:
     """Minimal HAEO-shaped flow manager."""
 
@@ -80,7 +117,16 @@ class FakeFlowPort:
         if not name or not common.get("horizon"):
             return {"type": "form", "flow_id": flow_id, "step_id": "user", "errors": {"base": "invalid_horizon"}}
         entry_id = f"haeo_{len(self.hub_entries) + 1}"
-        self.hub_entries[entry_id] = EntryRecord(entry_id=entry_id, title=str(name), options=dict(user_input))
+        stored = dict(user_input)
+        common = dict(stored.get("common") or {})
+        horizon = common.get("horizon")
+        if isinstance(horizon, dict) and horizon.get("active_choice") == "preset":
+            common["horizon"] = {"value": horizon.get("preset")}
+        elif isinstance(horizon, dict) and horizon.get("active_choice") == "entity":
+            entity = horizon.get("entity")
+            common["horizon"] = {"value": [entity] if isinstance(entity, str) else list(entity or [])}
+        stored["common"] = common
+        self.hub_entries[entry_id] = EntryRecord(entry_id=entry_id, title=str(name), options=stored)
         self.hub_options[entry_id] = {}
         self.subentries[entry_id] = [
             SubentryRecord(subentry_id="sub_network", subentry_type=contracts.ELEMENT_TYPE_NETWORK, title="Network"),
@@ -133,7 +179,9 @@ class FakeFlowPort:
                 subentry_id=subentry_id,
                 subentry_type=flow["subentry_type"],
                 title=str(user_input["name"]),
-                data={k: v for k, v in user_input.items() if k not in ("name", "element_type")},
+                data=_normalise_sections(
+                    {k: v for k, v in user_input.items() if k not in ("name", "element_type")}
+                ),
             )
         )
         return {"type": "create_entry", "result": {"subentry_id": subentry_id}}
@@ -444,3 +492,17 @@ def test_the_hubs_own_switchboard_is_never_reported_as_garbage() -> None:
     assert report.status == "applied"
     assert not [issue for issue in report.issues if issue.code == "element_not_pruned"]
     assert set(port.subentries[next(iter(port.subentries))][1].data) == set()
+
+
+def test_an_apply_that_raises_becomes_a_blocked_report() -> None:
+    """A shape mismatch deep in a flow handler must not fail the entry (RL-43)."""
+    from custom_components.fleetassistant.haeo_bridge.apply import exception_report
+
+    report = exception_report(AttributeError("HaeoTypeMap has no attribute verified"))
+
+    assert report.status == "blocked"
+    assert report.ok is False
+    assert report.haeo_version == contracts.HAEO_SURFACE_VERSION
+    assert report.error == "HaeoTypeMap has no attribute verified"
+    assert [issue.code for issue in report.issues] == ["haeo_apply_exception"]
+    assert "AttributeError" in report.issues[0].message

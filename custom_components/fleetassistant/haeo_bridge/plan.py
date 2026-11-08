@@ -43,7 +43,9 @@ class HaeoTypeMap:
     """Maps profile element kinds to HAEO element type names."""
 
     types: dict[str, str | None] = field(default_factory=lambda: dict(DEFAULT_TYPE_MAP))
-    verified: bool = False
+    #: Whether a real HAEO has accepted this mapping. The flag lives in
+    #: ``fields`` so one constant governs the gate and the payload table.
+    verified: bool = fields.ELEMENT_FIELDS_LIVE_VERIFIED
     source: str = (
         f"SOURCE_VERIFIED names from haeo@{contracts.HAEO_SURFACE_VERSION}; "
         "LIVE_UNVERIFIED until tests/contract/haeo passes (OQ-002)"
@@ -65,6 +67,9 @@ class HubPlan:
     preset_days: int | None = None
     forecast_entity: str | None = None
     relax_impossible_plans: bool = True
+    advanced_mode: bool = False
+    debounce_seconds: int = contracts.DEFAULT_DEBOUNCE_SECONDS
+    record_forecasts: bool = False
 
     @property
     def horizon_preset(self) -> str | None:
@@ -73,39 +78,58 @@ class HubPlan:
             return None
         return contracts.horizon_preset_for(self.preset_days)
 
-    def config_data(self) -> dict[str, Any]:
-        """Hub *creation* data as HAEO v0.5.0 stores it (sectioned).
+    def horizon_form_value(self) -> dict[str, Any]:
+        """Horizon in the shape HAEO's *forms* accept (a choose selector).
 
-        Read from ``flows/hub.py:HubConfigFlow._create_hub_entry``: the setup
-        form only carries name and horizon, plus the advanced-mode flag. The
-        plan's ``relax_impossible_plans`` is written afterwards through
-        :meth:`options_data` because HAEO exposes it in the hub's options flow.
+        HAEO stores the horizon tagged (``{"value": "7_days"}``) but its forms
+        are a ``ChooseSelector`` over ``preset``/``entity`` and read
+        ``data["active_choice"]`` (F-074, live 2026-11-08). Submitting the stored
+        shape fails with ``Schema validation failed at 'common.horizon'``.
+        """
+        if self.horizon_mode == "forecast_sensor":
+            return {"active_choice": "entity", "entity": self.forecast_entity}
+        return {"active_choice": "preset", "preset": self.horizon_preset}
+
+    def config_data(self) -> dict[str, Any]:
+        """Hub *creation* data for HAEO v0.5.0's setup form.
+
+        Read from ``flows/hub.py:HubConfigFlow``: the setup form carries name,
+        horizon and the advanced-mode flag. The plan's
+        ``relax_impossible_plans`` is written afterwards through
+        :meth:`options_data` because HAEO exposes it only in the options flow.
         """
         return {
             contracts.CONF_INTEGRATION_TYPE: contracts.INTEGRATION_TYPE_HUB,
             contracts.HUB_SECTION_COMMON: {
                 contracts.CONF_NAME: self.hub,
-                contracts.CONF_HORIZON: contracts.horizon_value(
-                    self.horizon_mode, self.horizon_preset, self.forecast_entity
-                ),
+                contracts.CONF_HORIZON: self.horizon_form_value(),
             },
             contracts.HUB_SECTION_ADVANCED: {
                 contracts.CONF_DEBOUNCE_SECONDS: contracts.DEFAULT_DEBOUNCE_SECONDS,
-                contracts.CONF_ADVANCED_MODE: False,
+                contracts.CONF_ADVANCED_MODE: self.advanced_mode,
             },
         }
 
     def options_data(self) -> dict[str, Any]:
-        """Hub *options* data this plan requires (advanced section only).
+        """The complete hub settings payload HAEO's options form accepts.
 
-        ``relax_infeasible`` is HAEO's "Relax impossible plans". Its default is
-        False and fleetassistant wants True on fleet sites (ADR-0009), so the
-        bridge always writes it explicitly.
+        HAEO validates the *whole* schema on submit, so a partial payload is
+        rejected with ``Schema validation failed at 'common'`` (F-073, live
+        2026-11-08). ``relax_infeasible`` is HAEO's "Relax impossible plans": its
+        default is False and fleetassistant wants True on fleet sites (ADR-0009),
+        so the bridge always writes it explicitly; the other advanced values are
+        carried so a re-apply does not reset them.
         """
         return {
+            contracts.HUB_SECTION_COMMON: {
+                contracts.CONF_HORIZON: self.horizon_form_value(),
+            },
             contracts.HUB_SECTION_ADVANCED: {
+                contracts.CONF_DEBOUNCE_SECONDS: self.debounce_seconds,
+                contracts.CONF_ADVANCED_MODE: self.advanced_mode,
                 contracts.CONF_RELAX_INFEASIBLE: self.relax_impossible_plans,
-            }
+                contracts.CONF_RECORD_FORECASTS: self.record_forecasts,
+            },
         }
 
     def options(self) -> dict[str, Any]:
@@ -119,6 +143,9 @@ class HubPlan:
             "horizon_preset": self.horizon_preset,
             "horizon_forecast_entity": self.forecast_entity,
             "relax_infeasible": self.relax_impossible_plans,
+            "advanced_mode": self.advanced_mode,
+            "debounce_seconds": self.debounce_seconds,
+            "record_forecasts": self.record_forecasts,
         }
 
 
@@ -151,6 +178,14 @@ class ElementPlan:
         if self.haeo_type is None:
             raise ValueError(f"element {self.name!r} has no HAEO type (OQ-002)")
         return fields.element_payload(self.name, self.haeo_type, self.sections, self.connection, self.flat)
+
+    def form_payload(self) -> dict[str, Any]:
+        """Element data in the shape HAEO's subentry *form* accepts (F-074, F-075)."""
+        if self.haeo_type is None:
+            raise ValueError(f"element {self.name!r} has no HAEO type (OQ-002)")
+        return fields.element_payload(
+            self.name, self.haeo_type, self.sections, self.connection, self.flat, form=True
+        )
 
 
 @dataclass(frozen=True)

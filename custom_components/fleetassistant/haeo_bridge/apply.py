@@ -143,6 +143,23 @@ def _without_connection(payload: Any) -> Any:
     return {**payload, "data": {k: v for k, v in data.items() if k != fields.CONNECTION_FIELD}}
 
 
+def exception_report(error: BaseException) -> ApplyReport:
+    """A report for an apply that *raised* instead of returning a status.
+
+    The bridge answers HAEO's flows step by step, so a shape mismatch surfaces as
+    an exception from deep inside a handler. Live 2026-11-08 that exception
+    escaped ``async_setup_entry`` and took the whole entry down with it, prices
+    and all (RL-43). The caller turns it into this report so the site keeps
+    running and the repair issue names the failure.
+    """
+    return ApplyReport(
+        status="blocked",
+        haeo_version=contracts.HAEO_SURFACE_VERSION,
+        issues=[Issue(code="haeo_apply_exception", path="", message=f"{type(error).__name__}: {error}")],
+        error=str(error),
+    )
+
+
 def apply_plan(
     driver: HaeoDriver,
     plan: NetworkPlan,
@@ -190,6 +207,23 @@ def apply_plan(
         desired = [e for e in plan.elements if e.system_id == hub.system_id]
         desired_names = {e.name for e in desired}
         for element in desired:
+            if element.haeo_type == contracts.POLICY_TYPE and hasattr(driver, "upsert_policy"):
+                # Policy rules share one HAEO subentry that only accepts one rule
+                # per submission, so they cannot ride the element diff (RL-46).
+                # ``upsert_policy`` answers whether it wrote anything.
+                if dry_run:
+                    report.operations.append(Operation("update_element", element.system_id, element.name))
+                    continue
+                try:
+                    changed = driver.upsert_policy(hub.hub, element)
+                except DriverError as err:
+                    report.issues.append(Issue(err.code, err.path or element.name, str(err)))
+                    report.status = "partial"
+                    report.error = str(err)
+                    return report
+                if changed:
+                    report.operations.append(Operation("update_element", element.system_id, element.name))
+                continue
             payload = _element_payload(element)
             if element.name not in live_elements:
                 if not _run(
@@ -267,6 +301,7 @@ class InMemoryHaeoDriver:
         self.hubs: dict[str, dict[str, Any]] = {}
         self.elements: dict[str, dict[str, dict[str, Any]]] = {}
         self.calls: list[str] = []
+        self.policies: dict[str, list[dict[str, Any]]] = {}
 
     # -- protocol -----------------------------------------------------------
     def haeo_version(self) -> str:
@@ -299,6 +334,16 @@ class InMemoryHaeoDriver:
     def update_element(self, hub: str, name: str, element: ElementPlan) -> None:
         self.calls.append(f"update_element:{hub}/{name}")
         self.elements.setdefault(hub, {})[name] = {"payload": _element_payload(element)}
+
+    def upsert_policy(self, hub: str, element: ElementPlan) -> bool:
+        """Mirror the flow driver: one shared ``Policies`` subentry, rules replaced."""
+        rules = [fields.policy_rule_stored(rule) for rule in element.flat.get(contracts.POLICY_RULES_FIELD) or []]
+        stored = self.policies.get(hub)
+        if stored == rules:
+            return False
+        self.calls.append(f"upsert_policy:{hub}/{element.name}")
+        self.policies[hub] = rules
+        return True
 
     def remove_element(self, hub: str, name: str) -> None:
         self.calls.append(f"remove_element:{hub}/{name}")

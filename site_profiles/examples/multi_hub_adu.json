@@ -38,6 +38,7 @@
           "capacity_kwh": 20.0,
           "max_charge_kw": 8.0,
           "max_discharge_kw": 8.0,
+          "initial_soc_pct": 50,
           "min_soc_pct": 10,
           "max_soc_pct": 95,
           "degradation_cost": {

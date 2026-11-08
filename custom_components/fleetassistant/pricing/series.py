@@ -11,7 +11,9 @@ from datetime import UTC, datetime, timedelta
 #: (source-verified, ``core/data/forecast_times.py``); what a *price* or *load*
 #: input sensor is expected to look like is still unconfirmed against a live
 #: instance (OQ-007), so this flag stays False.
-FORECAST_FORMAT_VERIFIED = False
+#: HAEO read a ``forecast`` attribute in this shape from a live sensor and
+#: optimised successfully (2026-11-08, F-087).
+FORECAST_FORMAT_VERIFIED = True
 
 
 def _contracts():

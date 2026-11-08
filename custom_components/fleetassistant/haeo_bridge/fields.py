@@ -14,9 +14,11 @@ Read from ``hass-energy/haeo`` v0.5.0 ``core/schema/elements/*.py`` and
    ``connection`` = ``{"type": "connection_target", "value": "<element name>"}``,
    so topology is expressed by pointing each element at a junction (switchboard).
 
-Names and shapes here are source-verified; that a live instance accepts our
-payloads is not (``ELEMENT_FIELDS_LIVE_VERIFIED`` stays False, ADR-0012), so the
-bridge refuses to apply until the live contract matrix passes.
+Names and shapes here are source-verified, and since 2026-11-08 they are also
+live-verified: a real HAEO 0.5.0 accepted payloads built from this table for grid,
+solar, battery, load and policy elements (``ELEMENT_FIELDS_LIVE_VERIFIED``, F-086,
+F-090; docs/ops/LIVE_TESTING.md). Every rejection that run produced is now a
+regression we know how to read.
 
 Nothing here imports Home Assistant.
 """
@@ -29,7 +31,7 @@ from typing import Any, Literal
 
 from . import contracts
 
-ValueKind = Literal["entity", "constant", "none", "ratio"]
+ValueKind = Literal["entity", "constant", "none", "percent"]
 
 SOURCE_ELEMENTS = "haeo@0.5.0 core/schema/elements/"
 SOURCE_SECTIONS = "haeo@0.5.0 core/schema/sections/"
@@ -114,17 +116,22 @@ GRID_FIELDS = (
 
 BATTERY_FIELDS = (
     _f(SECTION_STORAGE, "capacity", "constant", "capacity_kwh", required=True, unit="kWh", source=SOURCE_ELEMENTS + "battery.py"),
-    _f(SECTION_STORAGE, "initial_charge_percentage", "ratio", "initial_soc_pct", unit="%", source=SOURCE_ELEMENTS + "battery.py"),
-    _f(SECTION_LIMITS, "min_charge_percentage", "ratio", "min_soc_pct", unit="%", source=SOURCE_ELEMENTS + "battery.py"),
-    _f(SECTION_LIMITS, "max_charge_percentage", "ratio", "max_soc_pct", unit="%", source=SOURCE_ELEMENTS + "battery.py"),
+    # Required by HAEO's StorageSocConfig with no default: a live apply stopped at
+    # ``required key not provided at 'storage.initial_charge_percentage'``
+    # (2026-11-08, F-083). Never defaulted here — the starting state of a battery is
+    # site data, not a convention.
+    _f(SECTION_STORAGE, "initial_charge_percentage", "percent", "initial_soc_pct", required=True, unit="%", source=SOURCE_ELEMENTS + "battery.py"),
+    _f(SECTION_LIMITS, "min_charge_percentage", "percent", "min_soc_pct", unit="%", source=SOURCE_ELEMENTS + "battery.py"),
+    _f(SECTION_LIMITS, "max_charge_percentage", "percent", "max_soc_pct", unit="%", source=SOURCE_ELEMENTS + "battery.py"),
     _f(SECTION_POWER_LIMITS, "max_power_target_source", "constant", "max_charge_kw", unit="kW", source=SOURCE_ELEMENTS + "battery.py"),
     _f(SECTION_POWER_LIMITS, "max_power_source_target", "constant", "max_discharge_kw", unit="kW", source=SOURCE_ELEMENTS + "battery.py"),
-    # Efficiency is a 0..1 ratio: the segment computes ``output = input * efficiency``
-    # (F-058) and OutputType.EFFICIENCY is documented as "ratio (0-1, displayed as %)"
-    # (F-057). HAEO's own field default is 95.0 (F-059), which under that maths would
-    # create energy, so this field is ALWAYS written — never omitted (OQ-021, HAEO bug).
-    _f(SECTION_EFFICIENCY, "efficiency_source_target", "ratio", "charge_efficiency_pct", required=True, default=95.0, unit="%", source=SOURCE_SECTIONS + "efficiency.py"),
-    _f(SECTION_EFFICIENCY, "efficiency_target_source", "ratio", "discharge_efficiency_pct", required=True, default=95.0, unit="%", source=SOURCE_SECTIONS + "efficiency.py"),
+    # Efficiency is a percentage (0..100) on the wire and a 0..1 ratio in the model:
+    # HAEO divides by 100 when it loads the field (F-084), and only then does the
+    # segment compute ``output = input * efficiency`` (F-058). HAEO's form rejects
+    # anything outside 50..100 (F-085), which is exactly what a live apply hit when
+    # we sent a ratio (2026-11-08).
+    _f(SECTION_EFFICIENCY, "efficiency_source_target", "percent", "charge_efficiency_pct", required=True, default=95.0, unit="%", source=SOURCE_SECTIONS + "efficiency.py"),
+    _f(SECTION_EFFICIENCY, "efficiency_target_source", "percent", "discharge_efficiency_pct", required=True, default=95.0, unit="%", source=SOURCE_SECTIONS + "efficiency.py"),
     _f(SECTION_PRICING, "salvage_value", "constant", "salvage_value", unit="currency/kWh", source=SOURCE_ELEMENTS + "battery.py"),
     # Required by BatteryAdvancedConfig with no default in the schema; HAEO's own
     # form default is 100.0 (a penalty rate, not a price). We write it explicitly.
@@ -145,17 +152,15 @@ EV_FIELDS = (
     _f(SECTION_VEHICLE, "capacity", "constant", "capacity_kwh", required=True, unit="kWh", source=SOURCE_ELEMENTS + "ev.py"),
     _f(SECTION_VEHICLE, "energy_per_distance", "constant", "energy_per_distance", required=True, unit="kWh/km", source=SOURCE_ELEMENTS + "ev.py"),
     _f(SECTION_VEHICLE, "current_soc", "entity", "current_soc_entity", required=True, unit="%", source=SOURCE_ELEMENTS + "ev.py"),
-    _f(SECTION_VEHICLE, "min_charge_percentage", "constant", "min_soc_pct", unit="%", source=SOURCE_ELEMENTS + "ev.py"),
+    _f(SECTION_VEHICLE, "min_charge_percentage", "percent", "min_soc_pct", unit="%", source=SOURCE_ELEMENTS + "ev.py"),
     _f(SECTION_CHARGING, "max_charge_rate", "constant", "max_charge_kw", required=True, unit="kW", source=SOURCE_ELEMENTS + "ev.py"),
     _f(SECTION_CHARGING, "max_discharge_rate", "constant", "max_discharge_kw", unit="kW", source=SOURCE_ELEMENTS + "ev.py"),
     _f(SECTION_CHARGING, "connected", "entity", "connected_entity", required=True, unit="bool", source=SOURCE_ELEMENTS + "ev.py"),
     _f(SECTION_PUBLIC_CHARGING, "public_charging_price", "constant", "public_charging_price", default=0.6, unit="currency/kWh", source=SOURCE_ELEMENTS + "ev.py"),
-    # Efficiency is a 0..1 ratio: the segment computes ``output = input * efficiency``
-    # (F-058) and OutputType.EFFICIENCY is documented as "ratio (0-1, displayed as %)"
-    # (F-057). HAEO's own field default is 95.0 (F-059), which under that maths would
-    # create energy, so this field is ALWAYS written — never omitted (OQ-021, HAEO bug).
-    _f(SECTION_EFFICIENCY, "efficiency_source_target", "ratio", "charge_efficiency_pct", required=True, default=95.0, unit="%", source=SOURCE_SECTIONS + "efficiency.py"),
-    _f(SECTION_EFFICIENCY, "efficiency_target_source", "ratio", "discharge_efficiency_pct", required=True, default=95.0, unit="%", source=SOURCE_SECTIONS + "efficiency.py"),
+    # Efficiency is a percentage on the wire (F-084); HAEO's form rejects anything
+    # outside 50..100 (F-085) and its loader divides by 100 for the model (F-058).
+    _f(SECTION_EFFICIENCY, "efficiency_source_target", "percent", "charge_efficiency_pct", required=True, default=95.0, unit="%", source=SOURCE_SECTIONS + "efficiency.py"),
+    _f(SECTION_EFFICIENCY, "efficiency_target_source", "percent", "discharge_efficiency_pct", required=True, default=95.0, unit="%", source=SOURCE_SECTIONS + "efficiency.py"),
     _f(SECTION_ADVANCED, "charge_limit_cost", "constant", "charge_limit_cost", required=True, default=100.0, unit="currency/kWh", source=SOURCE_ELEMENTS + "ev.py"),
 )
 
@@ -202,14 +207,13 @@ PROFILE_ONLY_KEYS = frozenset(
     }
 )
 
-#: OQ-021 resolved from source: efficiency is a 0..1 ratio (the segment computes
-#: ``output = input * efficiency``, F-058) and HAEO's own default of 95.0 is wrong
-#: under that maths. The field is therefore always written, and a live run confirms
-#: only that HAEO stores what we send.
-ELEMENT_FIELDS_LIVE_VERIFIED = False
+#: OQ-021 superseded: HAEO stores efficiency as a percentage and divides by 100 at
+#: load time (F-084), so our percent-valued fields are written unchanged. A live
+#: HAEO 0.5.0 accepted these payloads on 2026-11-08 (F-086, F-090).
+ELEMENT_FIELDS_LIVE_VERIFIED = True
 ELEMENT_FIELDS_SOURCE = (
     f"SOURCE_VERIFIED field table from haeo@{contracts.HAEO_SURFACE_VERSION} "
-    "core/schema/elements/*.py; LIVE_UNVERIFIED until tests/contract/haeo passes (OQ-017)"
+    "core/schema/elements/*.py; LIVE_VERIFIED 2026-11-08 on a real instance (F-086..F-093)"
 )
 
 
@@ -221,12 +225,95 @@ def tag_value(kind: ValueKind, value: Any) -> dict[str, Any]:
         return {"type": "entity", "value": list(value)}
     if kind == "none":
         return {"type": "none", "value": None}
-    if kind == "ratio":
-        # HAEO's `*_percentage` fields are 0..1 ratios: the battery adapter
-        # multiplies them by capacity directly. A 20 in a profile means 20 %, so
-        # it must reach HAEO as 0.2 (F-053) — sending 20 would mean 2000 %.
-        return {"type": "constant", "value": float(value) / 100.0}
+    if kind == "percent":
+        # HAEO stores percentages (0..100) and divides by 100 when it loads them:
+        # ``config_loader.py`` treats STATE_OF_CHARGE and EFFICIENCY as percent
+        # fields (F-084), so the adapters downstream already work on ratios.
+        # A 20 in a profile therefore reaches HAEO as 20, not 0.2 — sending 0.2
+        # would mean 0.2 % of capacity (F-053 was wrong on this point).
+        return {"type": "constant", "value": float(value)}
     return {"type": "constant", "value": value}
+
+
+#: HAEO's forms read a ChooseSelector value through ``active_choice``; the stored
+#: shape puts the same choice in ``type``. Live 2026-11-08: submitting the stored
+#: shape fails the subentry schema, and HAEO's ``preprocess_choose_selector_input``
+#: converts this wire shape back to the stored one, so they are a round trip (F-074).
+CHOICE_KEY = "active_choice"
+CHOICE_ENTITY = "entity"
+CHOICE_CONSTANT = "constant"
+CHOICE_NONE = "none"
+#: HAEO's policy endpoints choose between "any element" and named elements.
+POLICY_CHOICE_ELEMENTS = "elements"
+POLICY_RULE_NAME_FIELD = "rule_name"
+
+
+def form_value(stored: Any) -> Any:
+    """One stored tagged value in the shape HAEO's forms accept.
+
+    Anything that is not a tagged value (a policy's ``rules`` list, a plain
+    string) is passed through untouched.
+    """
+    if not isinstance(stored, dict) or "type" not in stored:
+        return stored
+    kind = stored.get("type")
+    value = stored.get("value")
+    if kind == "entity":
+        if isinstance(value, str):
+            value = [value]
+        return {CHOICE_KEY: CHOICE_ENTITY, CHOICE_ENTITY: list(value or [])}
+    if kind == "none":
+        return {CHOICE_KEY: CHOICE_NONE}
+    return {CHOICE_KEY: CHOICE_CONSTANT, CHOICE_CONSTANT: value}
+
+
+def _endpoint_choice(names):
+    """One policy endpoint as HAEO's endpoint choose selector reads it.
+
+    ``POLICY_WILDCARD`` means "any element", which HAEO models as the ``none``
+    choice (``""`` after normalisation), not as a literal participant (F-087).
+    """
+    chosen = [str(name) for name in (names or []) if str(name) != contracts.POLICY_WILDCARD]
+    if not chosen:
+        return {CHOICE_KEY: CHOICE_NONE}
+    return {CHOICE_KEY: POLICY_CHOICE_ELEMENTS, POLICY_CHOICE_ELEMENTS: chosen}
+
+
+def policy_rule_payload(rule):
+    """One profile rule in the shape HAEO's policy *form* accepts (F-087).
+
+    HAEO's policy flow adds exactly one rule per submission and appends it to the
+    single ``Policies`` subentry, so a policy element with several rules is
+    several flow calls. The field names differ from the stored rule: the form asks
+    for ``rule_name``/``enabled``/``source``/``target``/``price``.
+    """
+    payload = {
+        POLICY_RULE_NAME_FIELD: str(rule.get("name", "")),
+        "enabled": bool(rule.get("enabled", True)),
+        "price": form_value(rule.get("price")),
+    }
+    for key in ("source", "target"):
+        if key in rule:
+            payload[key] = _endpoint_choice(rule[key])
+    return payload
+
+
+def policy_rule_stored(rule):
+    """What HAEO stores for one rule, so a diff compares like with like (F-087).
+
+    The wildcard endpoint is not stored at all (HAEO drops the ``none`` choice),
+    the price stays a tagged value and ``enabled`` is always present.
+    """
+    stored = {
+        "name": str(rule.get("name", "")),
+        "enabled": bool(rule.get("enabled", True)),
+        "price": rule.get("price"),
+    }
+    for key in ("source", "target"):
+        names = [str(name) for name in (rule.get(key) or []) if str(name) != contracts.POLICY_WILDCARD]
+        if names:
+            stored[key] = names
+    return stored
 
 
 def connection_target(name: str) -> dict[str, Any]:
@@ -272,17 +359,45 @@ def compile_element_fields(element: dict[str, Any], haeo_type: str | None) -> Co
     return CompiledFields(sections=sections, missing=tuple(missing), ignored=ignored)
 
 
+def section_names(haeo_type: str | None) -> tuple[str, ...]:
+    """Sections HAEO's form for this element declares, in table order.
+
+    HAEO wraps every *non-empty* section of an element's schema in
+    ``vol.Required(section)``, so a form submission must carry the key even when
+    the plan has nothing to put in it. A live apply failed with
+    ``required key not provided at 'pricing'`` on a battery whose profile carried
+    no salvage value (F-086).
+    """
+    seen: dict[str, None] = {}
+    for spec in ELEMENT_FIELDS.get(haeo_type or "", ()):
+        seen.setdefault(spec.section, None)
+    return tuple(seen)
+
+
 def element_payload(
     name: str,
     haeo_type: str,
     sections: dict[str, dict[str, Any]],
     connection: str | None,
     flat: Mapping[str, Any] | None = None,
+    *,
+    form: bool = False,
 ) -> dict[str, Any]:
     """Element data as HAEO's subentry flow/subentry stores it.
 
     ``sections`` become nested objects; ``flat`` keys are stored at the top level
     (a ``policy`` element keeps its ``rules`` list there, next to ``name``).
+
+    ``form=True`` produces the *wire* shape a subentry form accepts instead of the
+    stored shape: no ``element_type`` (the flow handler supplies it, F-075), a
+    plain connection name rather than a tagged target, and every field as a
+    choose-selector value. Use :func:`element_payload` for diffing against what
+    HAEO reports and ``form=True`` for anything submitted to a flow.
+
+    Every section the element type declares is present in both shapes, empty when
+    the plan has nothing for it: HAEO's form requires the key, and its
+    ``preprocess_sectioned_choose_input`` stores an empty section as ``{}``, so the
+    stored shape has to match or every re-apply would look like a change (F-086).
     """
     payload: dict[str, Any] = {
         contracts.CONF_NAME: name,
@@ -290,8 +405,24 @@ def element_payload(
     }
     if connection is not None:
         payload[CONNECTION_FIELD] = connection_target(connection)
+    for section in section_names(haeo_type):
+        payload[section] = dict(sections.get(section, {}))
     for section, values in sections.items():
-        payload[section] = dict(values)
+        payload.setdefault(section, dict(values))
     for key, value in (flat or {}).items():
         payload[key] = value
+    if not form:
+        return payload
+    # HAEO's element forms reject 'element_type': the flow handler owns the type
+    # and writes it into subentry.data itself (flows/element_flow.py).
+    payload.pop(contracts.CONF_ELEMENT_TYPE, None)
+    if connection is not None:
+        payload[CONNECTION_FIELD] = connection
+    # Same declared sections, now in the choose-selector wire shape.
+    for section in payload:
+        values = payload[section]
+        if isinstance(values, dict) and section not in (CONNECTION_FIELD,):
+            payload[section] = {key: form_value(value) for key, value in values.items()}
+    for key, value in (flat or {}).items():
+        payload[key] = form_value(value)
     return payload

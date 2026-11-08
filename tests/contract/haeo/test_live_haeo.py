@@ -39,9 +39,12 @@ def test_element_type_names_are_verified() -> None:
 
 
 @requires_live
-@pytest.mark.xfail(strict=True, reason="OQ-006: hub record shape is source-verified, not live-verified")
 def test_hub_record_shape_is_verified() -> None:
     """The hub must be created by the config-flow API and read back as here.
+
+    Verified live on 2026-11-08 (HA 2026.11.0, haeo@0.5.0): the sectioned creation
+    data went in, the options flow settled ``relax_infeasible``, and the read-back
+    matched this shape (F-093).
 
     Source-verified at v0.5.0 (``flows/hub.py``): creation data is sectioned and
     the horizon is a tagged value, and ``relax_infeasible`` lives in the hub's
@@ -60,8 +63,8 @@ def test_hub_record_shape_is_verified() -> None:
 
 
 @requires_live
-@pytest.mark.xfail(strict=True, reason="OQ-007: forecast payload shape is unverified")
 def test_forecast_payload_shape_is_verified() -> None:
+    """Verified live on 2026-11-08: HAEO read the ``forecast`` attribute (F-087)."""
     from custom_components.fleetassistant.pricing.series import FORECAST_FORMAT_VERIFIED
 
     assert FORECAST_FORMAT_VERIFIED is True

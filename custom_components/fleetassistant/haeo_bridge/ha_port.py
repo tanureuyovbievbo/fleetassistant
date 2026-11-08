@@ -7,9 +7,10 @@ manager (``config_entries.flow``, ``config_entries.options``,
 and the UI use.
 
 Verification status: the manager signatures were read from Home Assistant
-2026.1.1 source and the developer docs (FACTS F-031..F-038), but this module has
-not yet run against a live instance, so ``HA_PORT_LIVE_VERIFIED`` stays false and
-the live contract test is the gate that flips it.
+2026.1.1 source and the developer docs (FACTS F-031..F-038) and then driven against
+a live Home Assistant 2026.11.0 on 2026-11-08 — config flows, the options flow, and
+subentry create/update/remove all through this port, finishing with a ``noop``
+re-apply (F-086..F-093, ``HA_PORT_LIVE_VERIFIED``).
 
 Threading model: every method is **synchronous** and blocks on a future scheduled
 onto ``hass.loop``. That is deliberate. The bridge's driver is synchronous
@@ -22,6 +23,7 @@ deadlock — the runtime's executor hop is what prevents that.
 from __future__ import annotations
 
 import asyncio
+import inspect
 from collections.abc import Coroutine
 from typing import Any
 
@@ -30,10 +32,12 @@ from homeassistant.core import HomeAssistant
 from homeassistant.loader import async_get_integration
 
 from . import contracts
+from .apply import DriverError
 from .flows import EntryRecord, SubentryRecord
 
 #: Flipped only by the live contract test (tests/contract/ha/test_live_ha_port.py).
-HA_PORT_LIVE_VERIFIED = False
+#: True after the port drove a live instance end to end (2026-11-08, HA 2026.11.0).
+HA_PORT_LIVE_VERIFIED = True
 
 
 def _record(entry: ConfigEntry) -> EntryRecord:
@@ -46,7 +50,13 @@ def _record(entry: ConfigEntry) -> EntryRecord:
         )
         for subentry in entry.subentries.values()
     )
-    return EntryRecord(entry_id=entry.entry_id, title=entry.title, options=dict(entry.options), subentries=subentries)
+    return EntryRecord(
+        entry_id=entry.entry_id,
+        title=entry.title,
+        options=dict(entry.options),
+        subentries=subentries,
+        data=dict(entry.data),
+    )
 
 
 class HomeAssistantFlowPort:
@@ -101,7 +111,55 @@ class HomeAssistantFlowPort:
         return self._call(self.hass.config_entries.subentries.async_configure(flow_id, user_input=user_input))
 
     def remove_subentry(self, entry_id: str, subentry_id: str) -> None:
+        """Delete one subentry.
+
+        ``config_entries.subentries`` is the *flow* manager: live 2026-11-08 it
+        answered ``AttributeError: 'ConfigSubentryFlowManager' object has no
+        attribute 'async_remove_subentry'``, so removal goes through the config
+        entries manager when it offers the call (F-088).
+        """
         entry = self.hass.config_entries.async_get_entry(entry_id)
         if entry is None:
             return
+        remover = getattr(self.hass.config_entries, "async_remove_subentry", None)
+        if remover is not None:
+            remover(entry, subentry_id)
+            return
         self.hass.config_entries.subentries.async_remove_subentry(entry, subentry_id)
+
+    def update_subentry(self, entry_id: str, subentry_id: str, data: dict[str, Any]) -> None:
+        """Replace a subentry's stored data without going through its flow.
+
+        Used for the policy rules, which HAEO can only append one at a time through
+        the flow (F-087, RL-46). Home Assistant instruments
+        ``async_update_subentry`` as event-loop-only and raises a ``RuntimeError``
+        from another thread (live 2026-11-08), so the call is scheduled onto the
+        loop like every other manager call here (F-089).
+        """
+        entry = self.hass.config_entries.async_get_entry(entry_id)
+        if entry is None:
+            raise DriverError("subentry_missing", entry_id, f"config entry {entry_id} is gone")
+        subentry = self._subentry(entry, subentry_id)
+        if subentry is None:
+            raise DriverError("subentry_missing", subentry_id, f"subentry {subentry_id} is gone")
+        updater = getattr(self.hass.config_entries, "async_update_subentry", None)
+        if updater is None:
+            raise DriverError(
+                "subentry_update_unsupported",
+                subentry_id,
+                "this Home Assistant has no ConfigEntries.async_update_subentry (RL-46)",
+            )
+        self._call(self._update_subentry(updater, entry, subentry, data))
+
+    @staticmethod
+    async def _update_subentry(updater: Any, entry: ConfigEntry, subentry: Any, data: dict[str, Any]) -> None:
+        """Run the update inside the loop whether it is awaitable or plain (F-089)."""
+        result = updater(entry, subentry, data=data)
+        if inspect.isawaitable(result):
+            await result
+
+    @staticmethod
+    def _subentry(entry: ConfigEntry, subentry_id: str) -> Any:
+        subentries = entry.subentries
+        candidates = subentries.values() if hasattr(subentries, "values") else subentries
+        return next((item for item in candidates if item.subentry_id == subentry_id), None)

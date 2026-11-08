@@ -39,7 +39,12 @@ HAEO_SURFACE_COMMIT: Final = "705bde0b1a43997dc844b60b32cbbb92032c96ea"
 HAEO_SURFACE_READ_ON_AT: Final = "2026-11-05"
 
 #: True only after a live instance confirmed the surface end to end.
-HAEO_SURFACE_LIVE_VERIFIED: Final = False
+#:
+#: Confirmed 2026-11-08 on Home Assistant 2026.11.0 with haeo@0.5.0: the hub, five
+#: elements (grid, solar, battery, load, policy) and the price sensors were created
+#: through HAEO's own flows, HAEO optimised (``sensor.optimizer_status: success``)
+#: and the second apply was a ``noop`` (F-086..F-093, docs/ops/LIVE_TESTING.md).
+HAEO_SURFACE_LIVE_VERIFIED: Final = True
 
 # -- identities -------------------------------------------------------------
 
@@ -145,7 +150,7 @@ FORECAST_MIN_BOUNDARIES: Final = 2
 #: ``meter``, ``thermostat`` and ``relay`` map to ``None`` on purpose: HAEO has
 #: no element with that name, and choosing a substitute is a modelling decision,
 #: not a naming lookup. Those kinds block an apply until the decision is
-#: recorded (OQ-002, OQ-021).
+#: recorded (OQ-002).
 CANDIDATE_KIND_TO_TYPE: Final[dict[str, str | None]] = {
     "grid": "grid",
     "solar": "solar",
