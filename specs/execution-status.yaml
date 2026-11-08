@@ -1,6 +1,6 @@
 # Live status per epic. Update on every status change (see docs/WORKFLOW.md).
 schema_version: 1
-updated: 2026-11-06
+updated: 2026-11-08
 epics:
   e00: { status: accepted, accepted_on: 2026-11-05, note: "bootstrap, docs only" }
   e01: { status: in-progress, note: "architecture spec drafted; rejected-alternatives section still to review" }
@@ -11,7 +11,11 @@ epics:
       GitHub CI green on main (a6cbfbc): Core, hassfest, HACS validation, pins. HACS
       validation passes only because topics were set and the licence was visible on the
       default branch - both fixed this session. Still open: a release tag (release.yml is
-      unexercised), the version scheme decision, and store review.
+      unexercised), the version scheme decision, and store review. The live
+      contract path is now runnable: Python 3.13 + pytest-homeassistant-custom-component
+      0.13.306 (the release pinning HA 2026.1.1) + HAEO cloned at the tag, with a stack
+      assertion before the run (F-066..F-071, docs/ops/LIVE_TESTING.md). No release tag
+      yet, so HACS cannot install this repo; the VM route copies the folder.
   e03:
     status: in-progress
     note: "schema v1 + validator + 3 examples + 4 invalid fixtures implemented and tested; published JSON Schema synced by tests"
@@ -21,19 +25,19 @@ epics:
       S3-migrations: { status: open, note: "seam exists in profile/loader.py:migrate; no v2 yet" }
   e04:
     status: in-progress
-    note: "HAEO v0.5.0 surface, element field table, charger carrier and degradation policy recorded from source (F-040..F-056); flow driver, HA port, topology-as-field and the switchboard sentinel implemented (ADR-0014..ADR-0018, ADR-0024, ADR-0025); apply still blocked by the live gate (ADR-0012) and OQ-019/OQ-022"
+    note: "HAEO v0.5.0 surface, element field table, charger carrier and degradation policy recorded from source (F-040..F-056); flow driver, HA port, topology-as-field and the switchboard sentinel implemented (ADR-0014..ADR-0018, ADR-0024, ADR-0025). LIVE RUN COMPLETE 2026-11-08 on HAOS 18.4 / HA 2026.11.0 / HAEO 0.5.0: the bridge creates the hub, grid, solar, battery, load and policy elements through HAEO's own flows, publishes both price sensors ($/kWh), HAEO optimises (status success, cost 0.0, 5.7 ms) and the next apply is a noop (F-086..F-094, S-052). The four verification flags are True on that evidence and HaeoTypeMap.verified follows ELEMENT_FIELDS_LIVE_VERIFIED. Live discoveries now encoded: choose-selector wire shapes, sectioned forms without element_type, required empty sections and starting SOC, percent fields stored 0-100, one shared Policies subentry, plan-entity-id and unit for price sensors, hub settings on entry.data. Residual gaps: RL-35 (no hub creation in tests), RL-37 (constants-only \"live\" tests), RL-38 (no automated end-to-end apply), RL-45 (stale reference repair) is closed 2026-11-08 — repairs now follow the issue-registry refresh and are live-verified (F-095..F-097, S-053..S-056) — RL-46..RL-52 remain (RL-52: the whole live evidence base is a VM with simulated data — no hardware has been tested), OQ-024 (non-USD prices) remains"
     stories:
-      S1-spike: { status: in-progress, note: "source spike done (specs/archive/spikes/SPIKE-2026-11-05-haeo-v050-surface.md); live half blocked by SPIKE-LIVE-ACCESS" }
+      S1-spike: { status: done, note: "source spike done (specs/archive/spikes/SPIKE-2026-11-05-haeo-v050-surface.md); live half complete 2026-11-08 — hub, five elements and a policy rule provisioned, optimiser success, re-apply noop (F-086..F-094)" }
       S7-topology: { status: done, note: "elements target HAEO's own switchboard via HUB_SWITCHBOARD (ADR-0025); no synthetic junction" }
       S2-plan-compile: { status: done }
-      S10-units: { status: done, note: "efficiency is a ratio; always written, range-checked (ADR-0018)" }
+      S10-units: { status: done, note: "efficiency is a percentage in HAEO's 50-100 range; always written, range-checked (ADR-0018 amendment, F-085)" }
       S9-write-path: { status: done, note: "runtime arms the flow driver behind apply_haeo_plan (default off); executor thread + loop-bridged port; audit + repair issue" }
-      S8-modelling: { status: done, note: "charger→deferrable_load (ADR-0016), degradation→policy rule (ADR-0017), percentage→ratio conversion (F-052)" }
-      S7-fields: { status: partial, note: "field table, tagged values, connectivity and grid price wiring done offline (haeo_bridge/fields.py); units and acceptance await a live instance (OQ-017)" }
+      S8-modelling: { status: done, note: "charger→deferrable_load (ADR-0016), degradation→policy rule (ADR-0017), percentage fields written as percentages and divided by HAEO itself (F-084, ADR-0018 amendment)" }
+      S7-fields: { status: done, note: "field table, tagged values and choose-selector wire values (form_value/form_payload), every declared section emitted, percent fields as percentages, connectivity and grid price wiring (F-084..F-086, F-088, RL-41, RL-42)" }
       S3-prevalidate: { status: done }
       S4-apply: { status: done, note: "diff/idempotency proven against InMemoryHaeoDriver and the flow driver over a fake port; runtime does not call it yet" }
-      S6-ha-driver: { status: partial, note: "flows.py + ha_port.py written and unit-tested; live run blocked by OQ-017/OQ-018" }
-      S5-contract-tests: { status: partial, note: "offline surface regression tests pass; live xfail(strict=True) tests still block on SPIKE-LIVE-ACCESS" }
+      S6-ha-driver: { status: done, note: "flows.py + ha_port.py drove a live HAEO end to end (hub, elements, policy subentry, subentry update/remove); HA_PORT_LIVE_VERIFIED now True (F-089..F-093)" }
+      S5-contract-tests: { status: partial, note: "offline surface regression tests pass; two live xfail tests became passing assertions on the 2026-11-08 evidence; the remaining one (meter/thermostat/relay mapping) stays xfail, and RL-37/RL-38 still record that the suite cannot contact a HAEO by itself" }
   e05:
     status: in-progress
     note: "providers, overlays, compiler, degradation term implemented; HAEO representation unverified (OQ-012)"
@@ -65,3 +69,19 @@ epics:
   e10: { status: not-started, note: "later phase; no code" }
   e11: { status: in-progress, note: "phased plan doc exists; gates updated as increments land" }
   e12: { status: not-started, note: "risk register seeded at bootstrap" }
+  e13:
+    status: planned
+    note: >
+      Patch epic (no deliverable): make live-verified data pass the same checks the
+      simulated VM bed passes today, and make every "verified" claim carry its level
+      (simulated / replayed / bench / site). Closes RL-49 (flags rest on one manual run),
+      RL-52 (no hardware has ever been connected) and half of OQ-023 (no pack is
+      hardware-verified). Starts only when a bench exists or a first real site is named.
+    stories:
+      S1-define-live-data: { status: todo, note: "dataset definition + first real F/S rows" }
+      S2-record-and-replay: { status: todo, note: "tests/fixtures/live/, replayed through the unchanged path" }
+      S3-levels-not-booleans: { status: todo, note: "replace the four *_LIVE_VERIFIED constants with a verification-level record" }
+      S4-one-gate: { status: todo, note: "same checks for simulated and replayed, level printed beside each PASS" }
+      S5-pack-on-hardware: { status: todo, note: "first device pack verified against a real device" }
+      S6-bench-run: { status: todo, note: "§5 acceptance table with real data, then one read-back setpoint" }
+      S7-review-gate: { status: todo, note: "every verified claim claims a level" }

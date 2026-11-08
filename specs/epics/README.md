@@ -29,3 +29,4 @@ Rules:
 | [e10-rule-pack-california](e10-rule-pack-california/epic.md) | D10 | research + spec |
 | [e11-phased-plan](e11-phased-plan/epic.md) | D11 | plan |
 | [e12-risk-register](e12-risk-register/epic.md) | D12 | register |
+| [e13-live-verified-parity](e13-live-verified-parity/epic.md) | — | patch + verification |

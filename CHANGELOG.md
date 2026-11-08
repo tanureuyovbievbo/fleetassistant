@@ -5,6 +5,90 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Fixed
+- New patch epic `e13-live-verified-parity` (release `R1a-live-parity`): the checks that
+  pass on the simulated VM bed must pass unchanged on live-verified data — replayed
+  real-site snapshots offline first, then a hardware bench — and every "verified"
+  claim must carry its level (`simulated` / `replayed` / `bench` / `site`). Closes
+  RL-49, RL-52 and half of OQ-023 when it lands.
+- Every place that describes verification now states its scope: the live evidence is a
+  Home Assistant VM with simulated `template` entities and a constant price, and no
+  hardware (inverter, meter, battery, charger, thermostat) has ever been connected
+  (RL-52; README, `docs/ops/LIVE_TESTING.md`, `docs/ops/VERSION_MATRIX.md`, the D04
+  document, the fact ledger's live rows and OQ-023).
+- A reference repair no longer outlives the profile that created it: the check reads the entry's own repairs from the issue registry and, on Home Assistant versions that have it, runs the documented issue refresh, so a repair for an entity that is no longer referenced is deleted on the next reload while a repair that is still valid keeps its issue id and its *ignored* state (RL-45, RL-50, F-095..F-097).
+- **Every element payload now carries every declared section**, empty or not
+  (F-086). HAEO wraps each non-empty section in `vol.Required`, so a battery with
+  no pricing rules was rejected with `required key not provided at 'pricing'`; both
+  the stored and the form payloads now list all sections of the field table, which
+  is also what HAEO stores for an empty section (`{}`). Same run: the battery's
+  `storage.initial_charge_percentage` is required with no default, so the field
+  table and the profile schema now demand the starting SOC instead of never
+  sending it.
+- **Policy rules go through HAEO's own rule flow** (F-090). A policy element is not
+  a normal subentry: HAEO keeps one `Policies` subentry per hub, its form accepts
+  one rule per submission, and the stored data must carry `element_type` and
+  `name` or the subentry is silently excluded from the model. `flows.upsert_policy`
+  owns that subentry, `fields.policy_rule_payload`/`policy_rule_stored` render the
+  two shapes, and the element diff skips it (RL-46).
+- **Price sensors claim the entity id the plan references** (F-091). HAEO would not
+  optimise because it was waiting on `sensor.fleetassistant_haos_vm_live_price_import`
+  while Home Assistant had derived `…_live_test_price_import` from the entry title:
+  a `suggested_object_id` is only a hint. The sensor now renames its registry entry
+  to the id the compiled plan wrote (RL-47).
+- **Price sensors publish `$/kWh`** (F-092). That literal is the only price unit
+  HAEO 0.5.0 reads; a monetary device class forced `USD` and HAEO answered
+  "supplied one in USD, which does not convert". Prices of a non-USD site are now
+  labelled as they are read, not silently mislabelled, and OQ-024 tracks the gap
+  (RL-48).
+- **The hub diff reads the entry's data, not its options** (F-093). HAEO stores hub
+  settings in the config entry's data and leaves `options` empty, so every reload
+  reported `update_hub`; merging `{**data, **options}` makes a re-apply a `noop`
+  (audit seq 76).
+- **Subentry updates stay on the event loop** (F-089). `async_update_subentry` is
+  loop-only and `hass.config_entries.subentries` has no `async_remove_subentry`, so
+  `ha_port` schedules the call through the loop, tolerates a sync or an awaitable
+  result, and raises a named `DriverError` when the subentry is gone.
+- **Percentage fields are written as percentages again** (F-084, F-085,
+  ADR-0018 amendment). A live element form rejected our efficiency with
+  `MultipleInvalid: Value does not match any choice selector` because HAEO's
+  `EFFICIENCY` selector only accepts 50–100; the cause is deeper than the form —
+  HAEO stores `STATE_OF_CHARGE` and `EFFICIENCY` as percentages and divides by 100
+  when it loads them. Writing `0.95` therefore meant 0.95 %, and `0.1` SOC meant
+  0.1 % of capacity. `fields.tag_value("percent", ...)` now passes the profile value
+  through unchanged, and the battery SOC fields (`initial_charge_percentage`,
+  `min_charge_percentage`, `max_charge_percentage`), both efficiencies and the `ev`
+  equivalents use it. F-053 and OQ-021 are marked superseded.
+- **The two wire shapes HAEO needs, now rendered explicitly** (F-074, F-076,
+  F-081). `payload()`/`options_data()` keep producing the tagged values HAEO
+  stores (the diff depends on them); `ElementPlan.form_payload()` and
+  `fields.form_value` produce the choose-selector data its *forms* accept, and the
+  hub options flow gets `common.horizon` as `{"active_choice": ..., "preset"|"entity": ...}`.
+  Element submissions no longer carry `element_type`, and `connection` goes over
+  the wire as a plain participant name.
+- `HubPlan.options_data` writes the whole hub schema (`common.horizon` plus all of
+  `advanced`), because HAEO validates the full payload on submit and rejected a
+  partial section with `InvalidData: Schema validation failed at 'common'` (F-073).
+- An exception from the HAEO driver can no longer fail the config entry: the apply
+  call is guarded and anything unexpected becomes a `blocked` report with a
+  `haeo_apply_exception` repair, so prices and dispatch survive a bridge bug
+  (RL-43).
+- `AuditLog` no longer touches the filesystem on the event loop: it is built in the
+  executor, `defer_writes=True` hands each write to a single worker thread (keeping
+  the on-disk order identical to the hash chain), and `async_unload_entry` flushes
+  pending writes before the entry goes away (RL-44).
+- The live contract workflow could not have passed: it ran on Python 3.12, but HA
+  `2026.1.1` requires `>=3.13.2` (F-066), and it never installed a test harness,
+  so every `tests/contract/ha` test skipped and `tests/contract/haeo` failed on
+  import. It now installs `pytest-homeassistant-custom-component==0.13.306` (the
+  release that pins HA 2026.1.1, F-067) on Python 3.13, clones HAEO at the
+  requested tag, installs HAEO's own declared requirements (F-071), and asserts
+  that the installed HA, the installed harness and the matrix agree before it
+  runs anything.
+- The live HA tests placed the integrations in a `<repo>/ha-config` directory,
+  which Home Assistant never scans. The harness's `hass` fixture uses the config
+  directory inside its own package (F-070), so `tests/contract/ha/conftest.py` now
+  links both integrations there and forces the rescan through
+  `enable_custom_integrations` (F-069).
 - `manifest.json` keys are sorted the way hassfest requires, and declare the integration
   categories (`energy.energy_prices`, `energy.solar_batteries`).
 - `LICENSE` is the untouched Apache-2.0 text so licence scanners detect it; the edit-later
@@ -13,6 +97,50 @@ All notable changes to this project are documented here. The format follows [Kee
   and that import would break the "imports without Home Assistant" rule.
 
 ### Added
+- **The live run completes: fleetassistant provisions HAEO** (F-094, S-052). On HA
+  2026.11.0 with haeo@0.5.0 the integration created the hub plus grid, solar,
+  battery, load and policy elements, published both price sensors, and HAEO
+  optimised — `sensor.optimizer_status: success`, `sensor.optimizer_cost: 0.0`,
+  duration ≈ 5.7 ms — with the next apply logging
+  `{"operations": [], "status": "noop"}` (seq 76). Because a real instance now
+  accepts the payloads end to end, `HAEO_SURFACE_LIVE_VERIFIED`,
+  `ELEMENT_FIELDS_LIVE_VERIFIED`, `HA_PORT_LIVE_VERIFIED` and
+  `FORECAST_FORMAT_VERIFIED` are `True`, `HaeoTypeMap.verified` follows
+  `ELEMENT_FIELDS_LIVE_VERIFIED` instead of a hard-coded `False`, and the two live
+  contract tests that asserted otherwise are no longer `xfail` (RL-49 records what
+  that evidence is worth). Facts F-086..F-094 and source S-052; the run is
+  `docs/updates/2026-11-08-live-vm-run-2.md`.
+- Review register: RL-47 (the entity-id rename is uncovered offline and can collide),
+  RL-48 (the price unit is HAEO's `$/kWh` only), RL-49 (four verification flags now
+  rest on one manual VM run), plus OQ-024 for non-USD sites.
+- **First live run against a real HAEO 0.5.0** (HAOS 18.4 / HA 2026.11.0 VM): the
+  integration installs and loads, validates the profile, publishes both price
+  sensors, and writes HAEO's hub options (`advanced.relax_infeasible: true` landed
+  in HAEO's own entry). Element creation is blocked by a payload-shape bug. The
+  run, its exact commands and its six findings are in
+  `docs/updates/2026-11-08-live-vm-run.md`; `docs/ops/LIVE_TESTING.md` §5 is the
+  operator's view of it. (Superseded by the completed run above.)
+- Facts F-073..F-080 and sources S-049/S-050: HAEO's options flow validates the
+  whole hub schema; horizon and element fields have *two* shapes (stored tagged
+  value vs choose-selector wire value); element forms reject `element_type`; the
+  element section keys; `Network has no primary cost` on an empty hub; HA 2026.11.0
+  runs Python 3.14; a static list-of-dicts template attribute yields no entity.
+- Review register: RL-39 (the `verified` flag is the only gate), RL-40 (partial hub
+  options payload), RL-41 (stored vs wire shapes), RL-42 (`element_type` and flat
+  element fields), RL-43 (`_apply_profile` is unguarded, so a driver exception
+  fails the entry), RL-44 (`audit.py` blocks the event loop), RL-45 (stale
+  reference repair never cleared).
+- `docs/ops/LIVE_TESTING.md`: the three ways to test a fleetassistant install
+  live — the offline preflight, the live contract run (setup, run, and how to read
+  `xfail` vs XPASS vs `error`), and the VM run (snapshot, install HAEO, create one
+  hub by hand, install the integration without a release tag, what a correct
+  onboarding looks like, what a first apply must be watched for) — plus the
+  rollback table and every fact it relies on.
+- Review register: RL-35 (no test creates a HAEO hub, so the subentry test can
+  never XPASS), RL-36 (the harness package is superseded upstream but load-bearing
+  while the matrix stays on HA 2026.1.1), RL-37 (four of the five "live" HAEO
+  tests assert our own constants and never contact HAEO), RL-38 (no automated test
+  drives `apply_plan` against live HAEO).
 - `custom_components/fleetassistant/brand/{icon,logo}.png`, required by HACS validation.
 - CI now runs on every branch push, not only on `main` and pull requests.
 - **Licence decided: Apache-2.0** (ADR-0023, closes OQ-003). `LICENSE` is the

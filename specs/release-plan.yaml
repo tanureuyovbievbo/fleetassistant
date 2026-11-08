@@ -13,6 +13,13 @@ releases:
   - id: R1-integration-v1
     goal: HACS-installable v1 integration (profile, bridge, pricing, adapters, telemetry) on a reference site.
     epics: [e04, e05, e06, e07]
+  - id: R1a-live-parity
+    goal: >
+      Patch on top of R1: the checks that today pass on simulated data also pass on
+      live-verified data (replayed snapshots offline, then a hardware bench), and every
+      "verified" claim names its level. Closes RL-49, RL-52 and half of OQ-023.
+    kind: patch
+    epics: [e13]
   - id: R2-fleet
     goal: Fleet services spec and scaffolding.
     epics: [e08]
@@ -104,3 +111,11 @@ epics:
     title: Risk register + top-10 numbers
     depends_on: [e11]
     kind: plan
+  - id: e13
+    slug: e13-live-verified-parity
+    deliverable: null
+    title: Live-verified parity — the same checks on real data, with a level attached
+    depends_on: [e04, e06, e07]
+    kind: patch+verification
+    trigger: a hardware bench is available, or a first real site is named
+

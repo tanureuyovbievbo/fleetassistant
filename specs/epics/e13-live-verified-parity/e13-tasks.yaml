@@ -1,0 +1,60 @@
+# Owner = role, never a model. Status: todo | doing | done | blocked
+schema_version: 1
+epic: e13
+tasks:
+  - id: e13-t01
+    story: S1
+    owner: source-verifier
+    title: Define live-verified data (entities, integration, attributes, credentials) and record the first real dataset with F-IDs and S-IDs
+    outputs: [docs/verification/FACTS_LEDGER.md, docs/verification/SOURCES.md]
+    verify: "Every claim in the definition has a source, an access date and a pinned version pair."
+    status: todo
+  - id: e13-t02
+    story: S1
+    owner: architect
+    title: Write the verification-level model (simulated / replayed / bench / site) and its invalidation rule
+    outputs: [specs/adr/]
+    verify: "An ADR records the levels, what each proves, and what a version bump does to them."
+    status: todo
+  - id: e13-t03
+    story: S2
+    owner: engineer
+    title: Snapshot a real site into tests/fixtures/live/ and replay it through schema load, preflight, compile_plan, prevalidate, collect_references and resolve_tariffs unchanged
+    outputs: [tests/fixtures/live/, tests/unit/]
+    verify: "pytest passes with the fixture and the production modules are unchanged."
+    status: todo
+  - id: e13-t04
+    story: S3
+    owner: engineer
+    title: Replace the four *_LIVE_VERIFIED constants and HaeoTypeMap.verified with the verification-level record
+    outputs: [custom_components/fleetassistant/haeo_bridge/, custom_components/fleetassistant/pricing/]
+    verify: "A version bump flips the level without a code edit; the prevalidate gate still blocks an out-of-level apply."
+    status: todo
+  - id: e13-t05
+    story: S4
+    owner: engineer
+    title: One verification gate that runs the same checks for simulated and replayed data and reports the level beside each result
+    outputs: [tools/, .github/workflows/]
+    verify: "Deliberately breaking one payload makes both levels fail; diverging them makes the gate fail."
+    status: todo
+  - id: e13-t06
+    story: S5
+    owner: engineer
+    title: Verify the first device pack against hardware (entity id, domain, unit, range, sign, authority)
+    outputs: [device_packs/, docs/verification/]
+    verify: "Each capability row cites an entity read from a real device and its documented range."
+    status: todo
+  - id: e13-t07
+    story: S6
+    owner: engineer
+    title: Bench run with the §5 acceptance table, dispatch off, then one commanded setpoint read back
+    outputs: [docs/ops/LIVE_TESTING.md, docs/updates/]
+    verify: "The table is filled with real-device values, and the setpoint read-back is quoted."
+    status: todo
+  - id: e13-t08
+    story: S7
+    owner: reviewer
+    title: Review every "verified" claim for a level, and gate
+    outputs: [docs/verification/REVIEW_LATER.md]
+    verify: "No verified claim without a level; RL-49, RL-52 and OQ-023 closed or narrowed."
+    status: todo

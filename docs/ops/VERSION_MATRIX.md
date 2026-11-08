@@ -2,7 +2,9 @@
 
 A fleet site is a stack of four independently released things. The matrix records
 which combination we have tested; anything outside it is unsupported, not merely
-unlucky.
+unlucky. The combination recorded below was tested on a VM with simulated entities
+and no hardware — it says which software versions interoperate, not that a physical
+site works (RL-52).
 
 | Layer | What it is | Where the pin lives |
 | --- | --- | --- |
@@ -15,7 +17,7 @@ unlucky.
 
 | HA Core | HAEO | fleetassistant | Status | Evidence |
 | --- | --- | --- | --- | --- |
-| 2026.1.1 | 0.5.0 | 0.1.0 | **UNVERIFIED — pending live run** | source-verified only: `HAEO_SURFACE_LIVE_VERIFIED = False`, `ELEMENT_FIELDS_LIVE_VERIFIED = False` |
+| 2026.1.1 | 0.5.0 | 0.1.0 | **UNVERIFIED — pending live run** (`docs/ops/LIVE_TESTING.md`) | source-verified only: `HAEO_SURFACE_LIVE_VERIFIED = False`, `ELEMENT_FIELDS_LIVE_VERIFIED = False` |
 
 The single supported combination is deliberately narrow because neither HAEO's
 flow surface nor our element fields have been confirmed against a running
@@ -26,12 +28,18 @@ behaving as recorded, which is the signal to flip the verification booleans.
 
 ## How a combination becomes supported
 
+The full procedure, including the VM route, is [LIVE_TESTING.md](LIVE_TESTING.md).
+
 1. Install HA 2026.1.1 and HAEO v0.5.0 on a scratch instance.
 2. Run `pytest -m live` with `HAEO_VERSION=0.5.0` (`.github/workflows/haeo-contract.yml`).
+   The harness is part of the pin: `pytest-homeassistant-custom-component==0.13.306`
+   is the release that pins `homeassistant==2026.1.1` (F-067), so bumping HA means
+   bumping it.
 3. When the three `xfail(strict=True)` tests start failing because the assertions
    now hold, flip `HAEO_SURFACE_LIVE_VERIFIED`, `ELEMENT_FIELDS_LIVE_VERIFIED` and
-   `HA_PORT_LIVE_VERIFIED` in the same commit, and record the run in
-   `docs/verification/`.
+   `HA_PORT_LIVE_VERIFIED` in the same commit, **delete the `xfail` markers they
+   guarded** (a strict xfail stays red once its assertion holds), and record the
+   run in `docs/verification/`.
 4. Add the row above with the date and the run's evidence link.
 
 Never widen the matrix on the strength of a changelog.

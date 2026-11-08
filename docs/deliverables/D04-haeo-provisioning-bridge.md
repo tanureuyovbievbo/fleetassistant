@@ -11,13 +11,18 @@
 | Depends on | D01, D03, C-04, C-05, C-06, C-07, C-10, C-23, ADR-0003, ADR-0004, ADR-0007, OQ-002, OQ-006, OQ-007, OQ-009 |
 | Risk | **Highest-risk item. Spike first** (see `specs/epics/e04-haeo-bridge/epic.md`, story S1). |
 
+> **Verification scope:** the live half was run on a Home Assistant VM with
+> simulated entities only — `template` sensors over hand-written numbers and a constant
+> price. No inverter, meter, battery, charger or thermostat has been connected and no
+> device pack is verified against hardware (RL-52).
+>
 > **Implementation:** plan compile, pre-validation, version gate, and idempotent apply exist. The HAEO v0.5.0 surface is now read from the pinned source and recorded in `haeo_bridge/contracts.py` (spike: `specs/archive/spikes/SPIKE-2026-11-05-haeo-v050-surface.md`); apply stays blocked until a live instance confirms it (ADR-0012 + `contracts.HAEO_SURFACE_LIVE_VERIFIED`).
 >
 > **Design correction (source-verified):** HAEO models elements and connections as config **subentries** of the hub entry, not as separate config entries. The runtime `HaeoDriver` therefore drives subentry flows; the `ElementPlan`/`ConnectionPlan` data model is unaffected. `meter`, `thermostat`, and `relay` have no HAEO element — see ADR-0013 (proposed).
 >
 > **Flow driver (implemented):** `haeo_bridge/flows.py` answers HAEO's config flow (hub), options flow (hub settings) and subentry flows (elements) through a narrow `FlowPort`; `haeo_bridge/ha_port.py` is the only module touching `hass`. A refused write stops the apply as `partial` with a repair issue. Rule: ADR-0014.
 >
-> **Still open:** the live run (accept HAEO's payloads — OQ-017), how our `_bus` junction relates to HAEO's own switchboard junction and whether pruning may ever be enabled (OQ-018), who supplies the run-window calendar a charger needs (OQ-022), OQ-021 is closed (efficiency is a ratio we always write), OQ-011 (shadow prices), OQ-007 (price/load sensor formats).
+> **Still open:** the live run (accept HAEO's payloads — OQ-017), how our `_bus` junction relates to HAEO's own switchboard junction and whether pruning may ever be enabled (OQ-018), who supplies the run-window calendar a charger needs (OQ-022), OQ-021 is closed (HAEO stores efficiency and SOC as percentages and divides by 100 at load time, F-084), OQ-011 (shadow prices), OQ-007 (price/load sensor formats).
 >
 > **Wired 2026-11-06:** `runtime.py` calls `apply_plan` when the `apply_haeo_plan` option is on (default off), in an executor thread, with the port bridging onto `hass.loop`; results are audited and surfaced as a repair issue. Deliberate gaps are in `docs/verification/REVIEW_LATER.md`.
 >

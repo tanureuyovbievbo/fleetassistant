@@ -7,6 +7,7 @@
 | Deliverables | [`deliverables/`](deliverables/) | D01…D12. Each is a stub with a required outline and acceptance criteria until drafted. |
 | Verification | [`verification/`](verification/) | `SOURCES.md` (S-IDs), `FACTS_LEDGER.md` (F-IDs), `OPEN_QUESTIONS.md` (OQ-IDs). `LICENSE_AUDIT.md` is added in D08. |
 | Updates | [`updates/`](updates/README.md) | Dated session and progress log, one file per session. |
+| Operations | [`ops/`](ops/) | `VERSION_MATRIX.md` (pins, verification procedure, rollback) and `LIVE_TESTING.md` (how to test the integration live: offline preflight, contract run, VM run, first apply). |
 | Workflow | [`WORKFLOW.md`](WORKFLOW.md) | How agents and humans move a deliverable from stub to accepted. |
 
 ## Deliverable status

@@ -12,24 +12,75 @@ current:
   step: gate                  # context-check | draft | verify | review | fix | gate | accepted
 
 next_action: >-
-  Decide the version scheme (recommendation on the table: manifest/const/pyproject to
-  0.1.0a1 with the ladder aN -> rcN -> 0.1.0, plus ADR-0026; six files change and no tag
-  exists yet), then write D01, D11 and D12 from the built system. Everything else that does
-  not need a human decision or a live instance is done.
+  Ask the human gate for D04 (and D02). Three items are worth the human's call:
+  RL-49 (all four `*_LIVE_VERIFIED` flags rest on manual VM runs; the contract suite
+  still asserts constants), RL-50 (the repair compatibility sweep only runs below
+  the declared floor, so no evidence holds it), RL-52 (every run so far used a VM with
+  simulated data — no inverter, meter, battery, charger or thermostat has ever been
+  connected, and no device pack is hardware-verified) and OQ-024 (HAEO 0.5.0 reads
+  only `$/kWh`, so a non-USD site cannot run a priced plan). The follow-on goal is now
+  recorded as epic e13 (`specs/epics/e13-live-verified-parity/epic.md`, release
+  R1a-live-parity): the checks that pass on simulated data must pass on live-verified
+  data, with a level attached to every claim. The version-scheme decision
+  (0.1.0a1 ladder + ADR-0026) and D01/D11/D12 still wait on a human too. The session's
+  work is committed as four commits on top of e0eecd9: 19b4929 test(contract),
+  a27761f fix(haeo), 2c9cf80 fix(runtime), 776f159 docs(verification). The working
+  tree is clean; nothing is pushed.
 
 previous_next_action: >
-  Everything that does not need a human decision or a live Home Assistant + HAEO
-  instance is now implemented: telemetry producer, device-pack schema, the
-  commitments guard in the dispatch path, price/reference repairs, fleet
-  allocation math, the offline preflight tool and the version matrix. The next
-  step cannot be automated away: run `pytest -m live` against HA 2026.1.1 + HAEO
-  v0.5.0 (`.github/workflows/haeo-contract.yml`) and, when the three
-  `xfail(strict=True)` contract tests begin failing, flip
-  `HAEO_SURFACE_LIVE_VERIFIED`, `ELEMENT_FIELDS_LIVE_VERIFIED` and
-  `HA_PORT_LIVE_VERIFIED` in one commit. After that, publish the producer's
-  envelopes (RL-30) and decide the meter/thermostat/relay carriers (OQ-019).
+  Decide the version scheme (recommendation on the table: manifest/const/pyproject to
+  0.1.0a1 with the ladder aN -> rcN -> 0.1.0, plus ADR-0026; six files change and no tag
+  exists yet), then write D01, D11 and D12 from the built system.
 
 implemented:
+  - date: 2026-11-08
+    summary: >
+      RL-45 closed: a reference repair created by an earlier profile no longer
+      survives reloads. `_check_references` now enumerates the entry's repairs from
+      the issue registry and, where Home Assistant exposes it, runs the documented
+      `async_refresh_issues` block (so a valid repair keeps its id and its ignored
+      state); below that API it sweeps the registry through the new pure helpers
+      `references.repair_id` / `stale_reference_repairs` / `reference_repair_pattern`.
+      Four unit tests; live-verified on the VM (repair created, kept across a reload
+      while broken, deleted one reload after recovery; both entries stayed loaded).
+      Facts F-095..F-097, sources S-053..S-056, review rows RL-45 (closed) and RL-50,
+      OQ-004 narrowed to naming the first release that has each API. 334 tests pass,
+      ruff clean.
+    entry: docs/updates/2026-11-08-rl45-stale-reference-repairs.md
+  - date: 2026-11-08
+    summary: >
+      Live run 2: the bridge now provisions HAEO end to end on the VM (HA 2026.11.0,
+      haeo 0.5.0) — hub, grid, solar, battery, load and policy elements created
+      through HAEO's own flows, both price sensors published as `$/kWh`, optimiser
+      success (cost 0.0, 5.7 ms) and a second apply logged as noop (audit seq 76).
+      Six defects fixed: declared sections always sent + required starting SOC;
+      percent fields written as percentages; policy rules through the shared
+      Policies subentry; price sensors claim the plan's entity id and unit; hub diff
+      reads entry data; subentry updates stay on the loop. Four verification flags
+      flipped True (HAEO_SURFACE, ELEMENT_FIELDS, HA_PORT, FORECAST_FORMAT) and
+      HaeoTypeMap.verified now follows ELEMENT_FIELDS_LIVE_VERIFIED. Facts
+      F-084..F-094, sources S-051/S-052, review rows RL-46..RL-49, OQ-024 opened.
+      332 tests pass, ruff clean.
+    entry: docs/updates/2026-11-08-live-vm-run-2.md
+  - date: 2026-11-08
+    summary: >
+      First live run against real HAEO: HAOS 18.4 VM (HA 2026.11.0, HAEO 0.5.0)
+      reached over SSH by installing core_ssh through the Supervisor API; the
+      integration installs, loads, publishes both price sensors and writes HAEO's
+      hub options (relax_infeasible round-trip confirmed), then blocks on the first
+      element with InvalidData at 'element_type'. Six defects recorded as
+      RL-39..RL-45 and eight facts as F-073..F-080 (S-049/S-050). The VM copy was
+      patched for the experiment; the repository still sends the old shapes.
+    entry: docs/updates/2026-11-08-live-vm-run.md
+    summary: >
+      Live-testing route documented and the live path repaired: docs/ops/LIVE_TESTING.md
+      (offline preflight, contract run, VM run, first-apply watch list, rollback);
+      haeo-contract.yml now runs Python 3.13 with a pinned harness
+      (0.13.306 = HA 2026.1.1), clones HAEO at the tag, installs its requirements and
+      asserts the stack; tests/contract/ha/conftest.py links both integrations into the
+      config dir the hass fixture actually scans. RL-35..RL-38 record what the live gate
+      still cannot prove. No behaviour change outside tests/CI (316 tests still pass).
+    entry: docs/updates/2026-11-08-live-testing.md
   - date: 2026-11-06
     summary: >
       First CI run on GitHub. Three remote-only defects fixed: unsorted manifest keys,
@@ -123,18 +174,21 @@ implemented:
 
 human_decisions_pending:
   - id: SPIKE-LIVE-ACCESS
-    topic: Provide a live HA + HAEO v0.5.0 instance (or run the haeo-contract workflow) so OQ-002/OQ-006/OQ-016/OQ-017/OQ-018/OQ-019 can close
+    topic: Run the live gate on the available HA VM (docs/ops/LIVE_TESTING.md Track A then B) so OQ-002/OQ-006/OQ-016/OQ-017/OQ-018/OQ-019 can close. 2026-11-08 status — SSH, install and hub write done (F-073..F-080); the element write is still blocked (RL-40..RL-42)
     needed_by: e04 acceptance
 
 last_session:
-  date: 2026-11-06
-  entry: docs/updates/2026-11-06-ci-and-merge.md
+  date: 2026-11-08
+  entry: docs/updates/2026-11-08-live-vm-run.md
   summary: >
-    Topology fix: connected elements now target HAEO's own switchboard junction
-    through a symbolic HUB_SWITCHBOARD resolved at apply time (ADR-0025); the
-    synthetic <system>_bus junction and fields.bus_name are deleted, junction
-    subentries are unmanaged so the no-prune diff ignores them, and preflight
-    prints <hub switchboard>. OQ-018 decided, RL-09/RL-34 closed. 316 tests.
+    Ran fleetassistant live on the HAOS 18.4 VM (HA 2026.11.0, HAEO 0.5.0). Got
+    shell access by installing core_ssh through the Supervisor API, installed the
+    integration by hand, built a template-sensor test bed (load 1.1 kW, PV 4.48 kW,
+    48-point forecasts) and a matching profile, then drove the entry with
+    apply_haeo_plan on. Prices published, HAEO's hub options written successfully,
+    element creation blocked on InvalidData at 'element_type'. Six defects
+    (RL-39..RL-45) and eight live facts (F-073..F-080) recorded; the VM copy was
+    patched for the experiment and the repository was not.
 
 decisions:
   - id: ADR-0023
@@ -197,8 +251,3 @@ decisions:
     summary: >
       Bootstrap created documentation and file structure only; implementation followed in a
       separate session (superseded by the 2026-11-05 implemented entry above).
-
-last_session:
-  date: 2026-11-06
-  role: source-verifier (e04 spike, source half)
-  update_entry: docs/updates/2026-11-05-ha-flow-driver.md
