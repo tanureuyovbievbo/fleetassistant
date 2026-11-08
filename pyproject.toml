@@ -12,6 +12,10 @@ testpaths = ["tests"]
 pythonpath = [".", "tests"]
 addopts = "-q -m 'not live'"
 markers = ["live: requires a live Home Assistant + HAEO instance"]
+# pytest-asyncio, pulled in by pytest-homeassistant-custom-component, requires
+# auto mode for the `async def` live contract tests (docs/ops/LIVE_TESTING.md).
+# The option is ignored when the plugin is absent, so the core suite is unaffected.
+asyncio_mode = "auto"
 
 [tool.ruff]
 line-length = 120

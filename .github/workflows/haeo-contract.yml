@@ -1,12 +1,17 @@
 name: HAEO contract (live)
 
-# The HAEO bridge is only proven against a real HAEO instance with real config
-# flows. This workflow is manual: it needs the HAEO version under test, which is
-# pinned in custom_components/fleetassistant/const.py.
+# Manual only. This is the only suite that needs a real Home Assistant runtime
+# with HAEO installed, and it is what turns the *_LIVE_VERIFIED booleans over.
+# Read docs/ops/LIVE_TESTING.md before running it: it is also the script for a
+# live run against a VM.
 #
-# Until OQ-002 (element type names) and OQ-006 (hub option names) are resolved,
-# this workflow is expected to FAIL at the bridge step. That failure is the
-# point: it stops an unverified plan from reaching a customer site.
+# How to read the result:
+#   xfail   -> the fact is still unverified. This is the normal state.
+#   failure -> an xfail(strict=True) XPASSed, so the fact now holds. Flip the
+#              matching *_LIVE_VERIFIED constant and delete that xfail marker in
+#              one commit (docs/ops/VERSION_MATRIX.md, step 3).
+#   error   -> the harness is misassembled. That is a defect in this file or in
+#              tests/contract/ha/conftest.py, not a fact about HAEO.
 
 on:
   workflow_dispatch:
@@ -18,6 +23,14 @@ on:
 permissions:
   contents: read
 
+env:
+  # The test harness pins a Home Assistant release, so this number *is* the HA
+  # matrix row: 0.13.306 -> homeassistant==2026.1.1 (F-067). Bumping HA means
+  # bumping this. HA core's successor package, `pytest-homeassistant`, only ships
+  # for HA >= 2026.11.0 and Python >= 3.14.2 (F-068), so it cannot serve a
+  # 2026.1.1 matrix yet.
+  TEST_HARNESS: pytest-homeassistant-custom-component==0.13.306
+
 jobs:
   contract:
     runs-on: ubuntu-latest
@@ -26,19 +39,58 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
-      - name: Start Home Assistant with HAEO
+          # HA 2026.1.1 requires Python >= 3.13.2 (F-066).
+          python-version: "3.13"
+
+      - name: Install the test harness (it brings Home Assistant with it)
         run: |
           python -m pip install --upgrade pip
-          python -m pip install "homeassistant==2026.1.1"
-          mkdir -p ha-config/custom_components
+          python -m pip install "$TEST_HARNESS" pytest pyyaml
+
+      - name: Clone the pinned HAEO and install its own requirements
+        run: |
           git clone --depth 1 --branch "v${{ inputs.haeo_version }}" \
             https://github.com/hass-energy/haeo haeo-src
-          cp -r haeo-src/custom_components/haeo ha-config/custom_components/haeo
-          cp -r custom_components/fleetassistant ha-config/custom_components/fleetassistant
-      - name: Install HAEO requirements (this is the documented ops step)
-        run: python -m pip install "highspy>=1.15.1" "numpy>=2.3.2"
-      - name: Run contract tests
-        run: python -m pytest -q tests/contract/haeo -m live
+          # HAEO's manifest declares what it needs, so install from the tag
+          # instead of hardcoding versions that can drift away from it. On a real
+          # install the Supervisor does this step (F-071).
+          python - <<'PY'
+          import json
+          import subprocess
+          from pathlib import Path
+
+          manifest = json.loads(Path("haeo-src/custom_components/haeo/manifest.json").read_text())
+          subprocess.run(["python", "-m", "pip", "install", *manifest["requirements"]], check=True)
+          print("HAEO", manifest["version"], "requirements:", manifest["requirements"])
+          PY
+
+      - name: Assert the stack matches the pinned matrix
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          import homeassistant
+
+          pinned_ha = json.loads(Path("hacs.json").read_text())["homeassistant"]
+          haeo = json.loads(Path("haeo-src/custom_components/haeo/manifest.json").read_text())
+          expected_haeo = "${{ inputs.haeo_version }}"
+
+          assert homeassistant.__version__ == pinned_ha, (
+              f"the test harness resolved Home Assistant {homeassistant.__version__}, but "
+              f"hacs.json pins {pinned_ha}: install the pytest-homeassistant-custom-component "
+              "release built for the matrix version, or move the matrix deliberately"
+          )
+          assert haeo["version"] == expected_haeo, (
+              f"cloned HAEO {haeo['version']}, but the workflow input said {expected_haeo}"
+          )
+          print(f"HA {homeassistant.__version__} + HAEO {haeo['version']}: matches the matrix")
+          PY
+
+      # tests/contract/ha/conftest.py links `haeo` and `fleetassistant` into the
+      # config dir the `hass` fixture actually scans (the harness package's
+      # testing_config, F-070). Nothing needs to be copied into the repo.
+      - name: Run the live contract suite
+        run: python -m pytest -q tests/contract -m live
         env:
           HAEO_VERSION: ${{ inputs.haeo_version }}
