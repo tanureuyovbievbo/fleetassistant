@@ -4,6 +4,28 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- First real device-pack catalogue entry (OQ-023): `device_packs/luxpower/pack.json` for
+  LuxPower read through the LuxCloud cloud integration, with
+  `site_profiles/examples/luxpower_cloud_primary.json`, facts F-104..F-109 and source S-061.
+  It carries exactly **one** write — the inverter's AC charge current limit — and nothing
+  else: the integration has no export-limit entity, and its two SOC numbers are cutoffs
+  rather than a target. A pack may also declare `read_only: true` with no bindings at all;
+  `read_only` together with a binding is rejected, and a pack with no bindings and no flag
+  is still an error. Preflight announces such a pack as "read-only, nothing to command"
+  rather than listing an empty capability set.
+- New control capability `set_battery_charge_amps(A)`, allowed on `battery` only (OQ-026,
+  option A; amends C-09, D06 §1 and ADR-0002). It is deliberately not `set_charger_amps`,
+  which means an EV charger's pilot amps. The deferred alternative `set_charge_power_kw`
+  and its revisit trigger are recorded in the ADR amendment.
+
+### Changed
+- The updates index (`docs/updates/README.md`) is maintained again: every session entry
+  from 2026-11-05 onward is listed with a one-line summary, so the newest row is the
+  handoff note.
+- `specs/state.yaml` no longer hides an entry: two `summary:` keys under one date were
+  merged into separate list items, so YAML had silently dropped one 2026-11-08 record.
+
 ### Fixed
 - A forecast that is old, or entirely in the past, is now reported instead of
   used silently: every forecast reference carries a `max_age` (2 h default) and

@@ -27,6 +27,7 @@
 1. **Interface.** Python `Protocol` or ABC with async methods. Brief names → Python names:
    - `setExportLimit(kW)` → `set_export_limit(kw: float)`
    - `setBatteryTarget(%)` → `set_battery_target(pct: float)`
+   - `setBatteryChargeAmps(A)` → `set_battery_charge_amps(amps: float)` (amended 2026-11-08, OQ-026 option A — a battery's own charge-power limit; distinct from an EV charger's pilot amps)
    - `setChargerAmps(A)` → `set_charger_amps(amps: float)`
    - `setThermostatSetpoint(°F)` → `set_thermostat_setpoint(deg_f: float)` (decide the internal unit and conversion policy)
    - `setChargingSchedule(...)` → `set_charging_schedule(schedule: ChargingSchedule)`

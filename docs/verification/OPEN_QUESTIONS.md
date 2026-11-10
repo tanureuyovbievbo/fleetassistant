@@ -37,8 +37,18 @@ Status values: `open` · `in-progress` · `resolved` · `wont-fix` · `needs-hum
   capability we need (export limit, battery target, charger amps, thermostat
   setpoint, shed), on which models, at HA 2026.1.1 — and what does that integration's
   `iot_class` and licence say about authority and redistribution?
-- **Status:** open. Not assumed from "the brand is supported": many integrations are
-  sensor-only, and a sensor proves observation, never control.
+- **Status:** in-progress. Not assumed from "the brand is supported": many integrations
+  are sensor-only, and a sensor proves observation, never control.
+- **First entry (2026-11-08) — LuxPower, read-only:** `device_packs/luxpower/pack.json`
+  (+ `site_profiles/examples/luxpower_cloud_primary.json`, F-104..F-107, S-061). The
+  integration (`luxcloud`, `cloud_polling`, 30 s) reads live power, SOC and daily energy,
+  and writes one AC-charge switch, three numbers and a work-mode select — experimental,
+  owner/installer account only. It declares **no bindings**: it has no export-limit
+  number, its two SOC numbers are cutoffs rather than a target, and its one clean write
+  (AC charge current) has no capability in our vocabulary (OQ-026). So the catalogue
+  gained a **read-only** pack: `read_only: true` with `bindings: {}` is now legal, and
+  `read_only` plus any binding is an error. The read side is documented but has not been
+  checked against a live integration (RL-55).
 - **Blocks:** every `device_packs/<brand>/pack.json` staying `verified: false`
   (ADR-0022), and any claim that a brand is "supported". Nothing downstream of this
   question has been exercised either: no hardware has been connected in any test so
@@ -47,3 +57,5 @@ Status values: `open` · `in-progress` · `resolved` · `wont-fix` · `needs-hum
   `number`/`select`/`switch`/`climate` platforms, and record the entity domain, the
   value range, and the doc URL in `SOURCES.md`.
 | OQ-024 | Non-USD prices: HAEO 0.5.0 reads only `$/kWh` (F-092). Do we publish the dollar unit regardless, publish the site currency and accept that HAEO will not optimise, or convert at the provider? | A European or UK site cannot run a priced plan today, and the brief does not restrict the market. | D04, D05 | human + architect | Ask upstream whether a currency-aware unit is planned; until then decide the default and record it as an ADR amendment to ADR-0019. | open |
+| OQ-025 | LuxPower's cloud API terms: is there a published terms of service, a rate limit, a versioning or deprecation policy for the endpoints `server.luxpowertek.com/WManage` and `eu.luxpowertek.com/WManage` that the LuxCloud integration calls? | Quota math (C-24) and commercial use of vendor data (C-18) for the first catalogue entry cannot be justified without it. F-108 records that nothing was found, which is not the same as "nothing restricts us". | D06, D08 | source-verifier | Ask the vendor (developer or partner programme) and record the answer with a URL and a date; until then the pack's `tos_note` says UNVERIFIED and the poll stays at the integration's 30 s default. | open |
+| OQ-026 | Our capability vocabulary had no way to express "limit the battery's AC charge current": `battery` allowed only `set_battery_target` and `set_export_limit`, and `set_charger_amps` means an EV charger's pilot amps (C-09, D06 §1). LuxCloud exposes exactly this limit (0-80 A) as its one clean write (F-107, F-109) | Decides whether the LuxPower pack stays read-only forever, gets a new capability, or reuses an existing one with a documented semantic stretch — which would be a lie in the audit trail | D04, D06 | architect + human | **Closed 2026-11-08: option A.** `set_battery_charge_amps(A)` added to `CAPABILITY_UNITS`, `ALLOWED_CAPABILITIES["battery"]`, `BINDABLE_CAPABILITIES` and `BINDING_BY_CAPABILITY`; C-09 and D06 §1 amended; ADR-0002 amended (the deferred `set_charge_power_kw` alternative and its revisit trigger are recorded there); the LuxPower pack now binds it and is no longer read-only. Residual: the binding has never met a live integration (RL-55). | closed (option A, 2026-11-08) |

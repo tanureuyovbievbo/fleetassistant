@@ -12,25 +12,22 @@ current:
   step: gate                  # context-check | draft | verify | review | fix | gate | accepted
 
 next_action: >-
-  Ask the human gate for D04 (and D02). Three items are worth the human's call:
-  RL-49 (all four `*_LIVE_VERIFIED` flags rest on manual VM runs; the contract suite
-  still asserts constants), RL-50 (the repair compatibility sweep only runs below
-  the declared floor, so no evidence holds it), RL-52 (every run so far used a VM with
-  simulated data — no inverter, meter, battery, charger or thermostat has ever been
-  connected, and no device pack is hardware-verified) and OQ-024 (HAEO 0.5.0 reads
-  only `$/kWh`, so a non-USD site cannot run a priced plan). The follow-on goal is now
-  recorded as epic e13 (`specs/epics/e13-live-verified-parity/epic.md`, release
-  R1a-live-parity): the checks that pass on simulated data must pass on live-verified
-  data, with a level attached to every claim. The version-scheme decision
-  (0.1.0a1 ladder + ADR-0026) and D01/D11/D12 still wait on a human too. The session's
-  work is committed as four commits on top of e0eecd9: 19b4929 test(contract),
-  a27761f fix(haeo), 2c9cf80 fix(runtime), 776f159 docs(verification). The working
-  tree is clean; nothing is pushed. New since the commits: epic e14
-  (`specs/epics/e14-forecast-sources/epic.md`) for forecast sources — HAFO's contract is
-  source-verified (F-098..F-102, S-057..S-060) and documented in D04 / LIVE_TESTING, but
-  the live half waits on statistics on the VM (RL-54). Its S3 is now done: a forecast
-  that is older than its bound, or entirely in the past, raises a repair instead of
-  passing silently (RL-53 closed).
+  Ask the human gate for D04 (and D02) — this is the blocking item. Present RL-49 (the
+  four `*_LIVE_VERIFIED` flags rest on one manual VM run and the contract suite still
+  asserts constants), RL-50 (the repair compatibility sweep only runs below the declared
+  floor, so no evidence holds it), RL-52 (every run so far used a VM with simulated data —
+  no inverter, meter, battery, charger or thermostat has ever been connected) and OQ-024
+  (HAEO 0.5.0 reads only `$/kWh`, so a non-USD site cannot run a priced plan) in one page.
+  If the human opens a LuxCloud account path instead, install it on the VM, read the real
+  entity ids from the registry and replace the `..._replace_me_...` ids in
+  `device_packs/luxpower/pack.json` and
+  `site_profiles/examples/luxpower_cloud_primary.json`, recording the observed units and
+  the `p_battery` sign as facts and narrowing RL-55. Otherwise continue e13 S2 (recorded
+  snapshots + replay) and e14 S2 (HAFO on the VM), neither of which needs the human. The
+  version-scheme decision (0.1.0a1 ladder + ADR-0026) and D01/D11/D12 still wait on a
+  human. Committed up to 21ec9ce; the device-pack catalogue, the
+  `set_battery_charge_amps` capability and their ledgers (19 modified, 3 untracked) are
+  uncommitted until the human asks for a commit. Nothing is pushed.
 
 previous_next_action: >
   Decide the version scheme (recommendation on the table: manifest/const/pyproject to
@@ -38,6 +35,26 @@ previous_next_action: >
   exists yet), then write D01, D11 and D12 from the built system.
 
 implemented:
+  - date: 2026-11-08
+    summary: >
+      OQ-026 decided (option A): the capability vocabulary gains `set_battery_charge_amps(A)`,
+      allowed on `battery` only and bound as a numeric setpoint, so a battery's own
+      charge-power limit has a verb that is honestly distinct from an EV charger's pilot
+      amps. C-09, D06 §1 and ADR-0002 amended, with `set_charge_power_kw` (kW + declared
+      site voltage) recorded as the deferred alternative and its revisit trigger. The
+      LuxPower pack is no longer read-only: one binding, 0-80 A, coarse authority on the
+      cloud class, fail-safe 0 A. F-109, RL-55 extended to the write side. Still
+      `verified: false` and still placeholder entity ids (C-23).
+    entry: docs/updates/2026-11-08-luxpower-catalogue.md
+  - date: 2026-11-08
+    summary: >
+      First real device-pack catalogue entry (OQ-023): device_packs/luxpower/pack.json for
+      LuxPower through the LuxCloud integration, deliberately read-only (F-104..F-108, S-061,
+      RL-55), with site_profiles/examples/luxpower_cloud_primary.json. Packs may now declare
+      `read_only: true` with no bindings; `read_only` plus a binding is rejected and a pack
+      with neither is still an error. OQ-025 (LuxPower cloud ToS) opened; see
+      docs/updates/2026-11-08-luxpower-catalogue.md.
+    entry: docs/updates/2026-11-08-luxpower-catalogue.md
   - date: 2026-11-08
     summary: >
       RL-53 closed (e14 S3): forecast references now carry a `max_age` (2 h default,
@@ -197,19 +214,41 @@ human_decisions_pending:
     needed_by: e04 acceptance
 
 last_session:
-  date: 2026-11-08
-  entry: docs/updates/2026-11-08-live-vm-run.md
+  date: 2026-11-10
+  entry: docs/updates/2026-11-10-session-close.md
   summary: >
-    Ran fleetassistant live on the HAOS 18.4 VM (HA 2026.11.0, HAEO 0.5.0). Got
-    shell access by installing core_ssh through the Supervisor API, installed the
-    integration by hand, built a template-sensor test bed (load 1.1 kW, PV 4.48 kW,
-    48-point forecasts) and a matching profile, then drove the entry with
-    apply_haeo_plan on. Prices published, HAEO's hub options written successfully,
-    element creation blocked on InvalidData at 'element_type'. Six defects
-    (RL-39..RL-45) and eight live facts (F-073..F-080) recorded; the VM copy was
-    patched for the experiment and the repository was not.
+    Session 2026-11-08 to 2026-11-10 drove the first complete live run on the HAOS 18.4
+    VM (HA 2026.11.0, HAEO 0.5.0, entry 01M6Y6BK9JR2RMWJG0940Y0PTH): hub, five elements and
+    a policy subentry created through HAEO's own flows, both price sensors in $/kWh,
+    optimizer success at cost 0.0, re-apply a noop at seq 76. Nine defects surfaced by that
+    run were fixed and the four *_LIVE_VERIFIED flags flipped (F-084..F-094, S-051..S-052).
+    RL-45 (stale reference repairs, live-verified) and RL-53 (forecast staleness,
+    live-verified) closed; RL-44 audit I/O moved off the loop; RL-46..RL-52, RL-54, RL-55
+    opened. HAFO source-verified as a drop-in forecast source (F-098..F-102, S-057..S-060),
+    epic e13 (live-verified parity, R1a-live-parity) and e14 (forecast sources) created.
+    LuxPower catalogued as the first real device pack (F-104..F-109, S-061, RL-55) and
+    OQ-026 decided the same day (option A: set_battery_charge_amps, C-09 / D06 §1 /
+    ADR-0002 amended), so that pack carries exactly one coarse write. Six commits up to
+    21ec9ce; the catalogue work and its ledgers remain uncommitted. Nothing is pushed.
 
 decisions:
+  - id: OQ-026
+    date: 2026-11-08
+    title: A battery's charge-current limit gets its own capability (option A)
+    why: >
+      The first real pack (LuxPower through LuxCloud) exposes exactly one clean write, an
+      AC charge current limit in amperes on a battery. set_charger_amps means an EV
+      charger's pilot amps — different device, control loop and fail-safe direction — and
+      set_battery_target means a SOC target while LuxCloud offers cutoffs, so reusing
+      either would put a false statement in the audit trail. Added set_battery_charge_amps
+      (A, battery only); amends C-09, D06 §1 and ADR-0002.
+    rejected: >
+      set_charge_power_kw (kW, battery + ev_charger) with a declared site voltage/phases:
+      the voltage is a site measurement (208 vs 240 V is a 13 % misreport), the device
+      quantises to integer amps so hysteresis and the audit would live in different units,
+      and the arithmetic would land in the fail-safe write path. Revisit when a second
+      brand speaks only kW or a metered voltage differs from nameplate.
+    entry: specs/adr/ADR-0002-single-control-adapter-interface.md
   - id: ADR-0023
     date: 2026-11-06
     title: Apache-2.0 for this repository; the hosted fleet stays closed

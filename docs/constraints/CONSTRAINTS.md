@@ -49,7 +49,8 @@ Each constraint has a **Check**. The reviewer agent applies the check (see `.pi/
 ## Control and data model
 
 ### C-09 — Single control-adapter interface
-- **Rule:** All device access goes through one interface: `set_export_limit(kW)`, `set_battery_target(%)`, `set_charger_amps(A)`, `set_thermostat_setpoint(°F)`, `set_charging_schedule(...)`, `shed_circuit(id, bool)`. Each capability declares safe min/max, rate limit, hysteresis, consent requirement, and backing (`api` or `local`). API adapters come first and Modbus adapters later, with the identical contract.
+- **Rule:** All device access goes through one interface: `set_export_limit(kW)`, `set_battery_target(%)`, `set_battery_charge_amps(A)`, `set_charger_amps(A)`, `set_thermostat_setpoint(°F)`, `set_charging_schedule(...)`, `shed_circuit(id, bool)`. Each capability declares safe min/max, rate limit, hysteresis, consent requirement, and backing (`api` or `local`). API adapters come first and Modbus adapters later, with the identical contract.
+- **Amendment (2026-11-08):** `set_battery_charge_amps(A)` added for a battery's own charge-power limit (OQ-026, option A). It is *not* `set_charger_amps`: that verb is an EV charger's pilot-amp limit — a different device, control loop and fail-safe direction. Amends ADR-0002 and D06 §1; a kW variant (`set_charge_power_kw`) was considered and deferred until a brand that only speaks kW needs it.
 - **Check:** Only `adapters/` makes device calls (service calls to device entities, HTTP calls to vendors, Modbus). All other code calls the interface.
 
 ### C-10 — Site profile is the source of truth
