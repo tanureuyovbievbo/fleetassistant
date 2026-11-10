@@ -20,7 +20,14 @@ PACK_FILENAME = "pack.json"
 #: Capabilities whose value a pack may bind. ``set_charging_schedule`` is absent on
 #: purpose: no HA entity shape carries a schedule we could write safely.
 BINDABLE_CAPABILITIES = frozenset(
-    {"set_export_limit", "set_battery_target", "set_charger_amps", "set_thermostat_setpoint", "shed_circuit"}
+    {
+        "set_export_limit",
+        "set_battery_target",
+        "set_battery_charge_amps",
+        "set_charger_amps",
+        "set_thermostat_setpoint",
+        "shed_circuit",
+    }
 )
 
 #: A cloud integration can only ever be coarse (C-12): it polls a vendor API.
@@ -90,6 +97,7 @@ class DevicePack:
     bindings: dict[str, Binding]
     models: tuple[str, ...] = ()
     verified: bool = False
+    read_only: bool = False
     sources: tuple[dict[str, str], ...] = ()
     licence_note: str = ""
     tos_note: str = ""
@@ -177,7 +185,22 @@ def validate_pack(data: Any, *, path: str = "pack") -> list[Issue]:
                 )
             )
 
+    read_only = data.get("read_only") is True
     bindings = data.get("bindings")
+    if read_only:
+        # A brand can be catalogued before anything on it is safe to write (C-09): the
+        # pack then declares no bindings at all. The flag is explicit, because silence
+        # would be indistinguishable from a pack whose author forgot the write side.
+        if bindings:
+            issues.append(
+                Issue(
+                    "read_only_binding",
+                    f"{path}.bindings",
+                    "a pack marked read_only must not declare bindings",
+                    "error",
+                )
+            )
+        return issues
     if not isinstance(bindings, dict) or not bindings:
         issues.append(Issue("required", f"{path}.bindings", "a pack needs at least one binding", "error"))
         return issues
@@ -256,6 +279,7 @@ def pack_from_dict(data: dict[str, Any]) -> DevicePack:
         bindings=bindings,
         models=tuple(str(model) for model in data.get("models") or ()),
         verified=data.get("verified") is True,
+        read_only=data.get("read_only") is True,
         sources=tuple(dict(source) for source in data.get("sources") or ()),
         licence_note=str(licence.get("integration_licence", "")),
         tos_note=str(licence.get("tos_note", "")),
@@ -300,7 +324,11 @@ def load_packs(root: Path | str) -> tuple[dict[str, DevicePack], list[Issue]]:
 
 
 def controls_from_pack(pack: DevicePack, *, element_id: str, capabilities: tuple[str, ...] | None = None) -> list[dict[str, Any]]:
-    """Render a pack as control blocks for one element."""
+    """Render a pack as control blocks for one element.
+
+    A read-only pack yields no controls: it is catalogued for what it can be read as,
+    not for what it can be commanded (see the LuxCloud entry, OQ-026).
+    """
     wanted = capabilities or pack.capabilities()
     controls: list[dict[str, Any]] = []
     for capability in wanted:

@@ -97,8 +97,13 @@ def run_preflight(
                 Issue(
                     "pack_available",
                     f"device_packs.{brand_id}",
-                    f"pack {brand_id} offers {', '.join(pack.capabilities())} "
-                    f"({'cloud' if pack.is_cloud else 'local'}, verified={pack.verified})",
+                    (
+                        f"pack {brand_id} is read-only, nothing to command "
+                        f"({'cloud' if pack.is_cloud else 'local'}, verified={pack.verified})"
+                        if pack.read_only
+                        else f"pack {brand_id} offers {', '.join(pack.capabilities())} "
+                        f"({'cloud' if pack.is_cloud else 'local'}, verified={pack.verified})"
+                    ),
                     "warning",
                 )
             )

@@ -77,6 +77,20 @@ def test_a_number_binding_scales_our_unit_into_the_entity_unit():
     NumberBinding("number.export_limit_w", scale=1000.0).call(caller, 5.5)
     assert caller.calls[0][2]["value"] == 5500.0
 
+def test_a_battery_charge_limit_is_a_number_write_not_a_charger_write():
+    """OQ-026 option A: a battery's own charge limit is its own capability."""
+    from custom_components.fleetassistant.adapters.ha_services import BINDING_BY_CAPABILITY
+
+    caller = Recorder()
+    binding = BINDING_BY_CAPABILITY["set_battery_charge_amps"]("number.luxpower_abc123_ac_charge_current")
+    binding.call(caller, 24.0)
+
+    assert caller.calls == [
+        ("number", "set_value", {"entity_id": "number.luxpower_abc123_ac_charge_current", "value": 24.0})
+    ]
+    # The EV pilot-amp verb keeps its own row; the two must not collapse into one.
+    assert BINDING_BY_CAPABILITY["set_charger_amps"] is not BINDING_BY_CAPABILITY["set_battery_charge_amps"]
+
 
 def test_shedding_means_turning_the_switch_off():
     caller = Recorder()

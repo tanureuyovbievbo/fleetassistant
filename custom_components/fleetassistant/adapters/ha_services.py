@@ -102,6 +102,9 @@ class ClimateBinding:
 BINDING_BY_CAPABILITY: dict[str, Callable[[str], ServiceBinding]] = {
     "set_export_limit": lambda entity_id: NumberBinding(entity_id),
     "set_battery_target": lambda entity_id: NumberBinding(entity_id),
+    #: A battery's charge-power limit in amperes (OQ-026, option A). Some inverters
+    #: expose it as a ``number`` in kW instead; the binding's ``scale`` converts.
+    "set_battery_charge_amps": lambda entity_id: NumberBinding(entity_id),
     "set_charger_amps": lambda entity_id: NumberBinding(entity_id),
     "set_thermostat_setpoint": lambda entity_id: ClimateBinding(entity_id),
     "shed_circuit": lambda entity_id: SwitchBinding(entity_id),

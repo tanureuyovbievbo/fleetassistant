@@ -76,6 +76,22 @@ def test_capability_must_be_allowed_for_element_kind() -> None:
     assert "capability_not_allowed" in _codes(profile)
 
 
+def test_a_battery_may_cap_its_own_charge_current_but_a_charger_may_not() -> None:
+    profile = deep_copy(example("luxpower_cloud_primary.json"))
+    assert _codes(profile) == set()
+
+    control = deep_copy(profile["controls"][0])
+    assert control["capability"] == "set_battery_charge_amps"
+    assert control["unit"] == "A"
+
+    profile["controls"][0]["unit"] = "kW"
+    assert "unit" in _codes(profile)
+
+    moved = deep_copy(example("luxpower_cloud_primary.json"))
+    moved["controls"][0]["element"] = "roof"  # solar cannot cap a battery's charge current
+    assert "capability_not_allowed" in _codes(moved)
+
+
 def test_fail_safe_value_must_lie_inside_limits() -> None:
     profile = deep_copy(example("solark_gateway_primary.yaml"))
     profile["controls"][0]["fail_safe_value"] = 999

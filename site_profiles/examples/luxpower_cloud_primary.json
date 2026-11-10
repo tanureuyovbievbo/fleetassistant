@@ -1,0 +1,135 @@
+{
+  "schema_version": 1,
+  "site": {
+    "id": "luxpower_home_demo",
+    "name": "LuxPower home (cloud-primary demo)",
+    "timezone": "America/Los_Angeles",
+    "currency": "USD",
+    "notes": "Cloud-primary site with ONE write: the inverter's AC charge current limit (set_battery_charge_amps, 0-80 A). Everything else is read-only: no export-limit number exists in LuxCloud, and its SOC numbers are cutoffs rather than a target (device_packs/luxpower/pack.json, OQ-026). Every entity id is a PLACEHOLDER - the integration builds ids from the inverter serial (sensor.luxpower_<serial>_...), so an installed site must read them from the registry (C-23). The two forecast entities are not LuxCloud's: a power sensor carries no forecast attribute, so they must be HAFO helpers over these sensors' long-term statistics (F-101, e14 S2), not a hand-written persistence model. All numbers are PLACEHOLDERs (C-22)."
+  },
+  "deployment": {
+    "profile": "cloud_primary",
+    "notes": "Reached only through the vendor cloud (C-12: coarse authority, no full control). A viewer account can read; writes need an owner/installer account."
+  },
+  "consent": {
+    "granted": true,
+    "granted_at": "2026-11-08",
+    "scope": "charger_amps_only",
+    "subject": "homeowner"
+  },
+  "systems": [
+    {
+      "id": "main",
+      "name": "Main house",
+      "haeo": {
+        "hub": "luxpower_home",
+        "horizon": {
+          "mode": "preset",
+          "preset_days": 5
+        }
+      },
+      "elements": [
+        {
+          "id": "grid",
+          "kind": "grid",
+          "import_limit_kw": 24.0,
+          "export_limit_kw": 7.6,
+          "vendor": "utility",
+          "notes": "No export-limit entity exists in LuxCloud, so no set_export_limit control is declared."
+        },
+        {
+          "id": "roof",
+          "kind": "solar",
+          "peak_kw": 12.0,
+          "vendor": "LuxPower",
+          "forecast_entity": "sensor.luxpower_replace_me_solar_power_forecast",
+          "notes": "PLACEHOLDER forecast entity. Live PV power is sensor.luxpower_<serial>_solar_power (W); a forecast must come from a HAFO helper over that sensor's statistics (e14 S2)."
+        },
+        {
+          "id": "battery",
+          "kind": "battery",
+          "capacity_kwh": 15.0,
+          "max_charge_kw": 7.5,
+          "max_discharge_kw": 7.5,
+          "initial_soc_pct": 50,
+          "min_soc_pct": 10,
+          "max_soc_pct": 98,
+          "vendor": "LuxPower",
+          "current_soc_entity": "sensor.luxpower_replace_me_battery_level",
+          "degradation_cost": {
+            "currency_per_kwh": 0.03,
+            "source": "PLACEHOLDER internal assumption — replace with a sourced warranty-throughput model before any savings claim"
+          },
+          "notes": "current_soc_entity reads the inverter's real SOC (%) instead of relying on initial_soc_pct. The integration's own SOC numbers are charge/discharge cutoffs, not a target — see the pack."
+        },
+        {
+          "id": "house",
+          "kind": "load",
+          "forecast_entity": "sensor.luxpower_replace_me_home_consumption_forecast",
+          "notes": "PLACEHOLDER forecast entity built from sensor.luxpower_<serial>_home_consumption (W) statistics."
+        }
+      ],
+      "connections": [
+        {
+          "from": "grid",
+          "to": "house"
+        },
+        {
+          "from": "roof",
+          "to": "house"
+        },
+        {
+          "from": "battery",
+          "to": "house"
+        }
+      ]
+    }
+  ],
+  "controls": [
+    {
+      "id": "battery_charge_limit",
+      "element": "battery",
+      "capability": "set_battery_charge_amps",
+      "unit": "A",
+      "min": 0,
+      "max": 80,
+      "rate_limit_per_minute": 2,
+      "hysteresis": 2,
+      "consent_required": true,
+      "backing": "api",
+      "authority": "coarse",
+      "fail_safe_value": 0,
+      "notes": "Backing api: the LuxCloud adapter addresses number.luxpower_<serial>_ac_charge_current itself, so no entity_id is declared here. Fail safe is 0 A (stop diverting grid power into the battery), the direction that cannot cause a surprise import. Rate limit 2/min matches the integration's 30 s poll."
+    }
+  ],
+  "pricing": {
+    "authority": "user",
+    "provider": {
+      "type": "tou",
+      "fallback": 0.34,
+      "blocks": [
+        {
+          "start": "16:00",
+          "end": "21:00",
+          "price": 0.51,
+          "label": "PLACEHOLDER peak"
+        },
+        {
+          "start": "21:00",
+          "end": "06:00",
+          "days": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri"
+          ],
+          "price": 0.24,
+          "label": "PLACEHOLDER off-peak"
+        }
+      ]
+    },
+    "notes": "PLACEHOLDER schedule for schema demonstration; a real tariff is a rule pack (D10)."
+  },
+  "rule_packs": []
+}

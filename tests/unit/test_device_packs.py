@@ -159,11 +159,83 @@ def test_invalid_json_is_an_issue_not_a_crash(tmp_path):
     assert _codes(result.issues) == ["invalid_json"]
 
 
-def test_load_packs_skips_the_nested_examples_directory():
+def test_load_packs_finds_shipped_packs_and_skips_the_nested_examples_directory():
     packs, issues = load_packs(repo_root() / "device_packs")
     # examples/<brand>/pack.json is two levels deep and must not be treated as shipped.
-    assert packs == {}
-    assert issues == []
+    assert set(packs) == {"luxpower"}
+    # The only finding is the warning that no pack has met a live instance yet (OQ-023).
+    assert [issue.code for issue in issues] == ["pack_unverified"]
+
+
+def test_the_luxpower_pack_is_catalogued_with_one_charge_limit_binding():
+    pack = load_packs(repo_root() / "device_packs")[0]["luxpower"]
+
+    assert pack.is_cloud is True
+    assert pack.integration_domain == "luxcloud"
+    assert pack.read_only is False
+    # One write, and only one: the inverter's AC charge current limit (OQ-026, option A).
+    assert pack.capabilities() == ("set_battery_charge_amps",)
+    binding = pack.binding_for("set_battery_charge_amps")
+    assert binding is not None
+    assert binding.unit == "A"
+    assert (binding.min, binding.max) == (0, 80)
+    assert binding.fail_safe_value == 0
+    assert binding.backing == "api"
+    # The refusals worth locking in prose: no export limit exists, the SOC numbers are
+    # cutoffs rather than a target, and the work-mode select is a policy, not a setpoint.
+    assert "export-limit" in pack.notes
+    assert "CUTOFFS" in pack.notes
+    assert "OQ-026" in pack.notes
+
+
+def test_the_luxpower_charge_limit_renders_a_coarse_control():
+    pack = load_packs(repo_root() / "device_packs")[0]["luxpower"]
+
+    controls = controls_from_pack(pack, element_id="battery")
+
+    assert len(controls) == 1
+    control = controls[0]
+    assert control["capability"] == "set_battery_charge_amps"
+    assert control["element"] == "battery"
+    assert control["unit"] == "A"
+    assert control["authority"] == "coarse"  # C-12: a cloud class is never full
+    assert control["fail_safe_value"] == 0
+
+
+def test_a_read_only_pack_may_declare_no_bindings_at_all():
+    document = _document(read_only=True, bindings={})
+
+    issues = validate_pack(document)
+
+    assert [issue.code for issue in issues] == ["pack_unverified", "source_unverified"]
+
+
+def test_a_read_only_pack_must_not_bind_anything():
+    document = json.loads(PACK_PATH.read_text(encoding="utf-8"))
+    document["read_only"] = True
+
+    issues = validate_pack(document)
+
+    assert "read_only_binding" in _codes(issues)
+    assert any(issue.is_error for issue in issues)
+
+
+def test_a_pack_without_bindings_is_still_an_error():
+    """read_only is the only way to catalogue a brand with no write side."""
+    document = _document(bindings={})
+
+    issues = validate_pack(document)
+
+    assert "required" in _codes(issues)
+
+
+def test_the_luxpower_pack_cites_a_fetched_source_and_stays_unverified():
+    pack = load_packs(repo_root() / "device_packs")[0]["luxpower"]
+
+    assert pack.verified is False
+    assert pack.sources and all(source.get("url") for source in pack.sources)
+    assert all(source.get("retrieved") for source in pack.sources)
+    assert "serial" in pack.notes  # entity ids embed it, so the site reads the registry (C-23)
 
 
 def test_load_packs_reports_a_missing_root(tmp_path):

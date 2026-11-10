@@ -631,6 +631,7 @@
           "enum": [
             "set_export_limit",
             "set_battery_target",
+            "set_battery_charge_amps",
             "set_charger_amps",
             "set_thermostat_setpoint",
             "set_charging_schedule",

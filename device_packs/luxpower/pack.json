@@ -1,0 +1,36 @@
+{
+  "pack_version": 1,
+  "brand_id": "luxpower",
+  "display_name": "LuxPower (through the LuxCloud cloud integration)",
+  "verified": false,
+  "notes": "First real catalogue entry under OQ-023. READ SIDE (bound by site_profiles/examples/luxpower_cloud_primary.json): p_pv / p_battery / p_grid / p_load in W with device_class power, soc in %, and five daily kWh counters with total_increasing — a cloud poll every 30 s. WRITE SIDE: exactly one binding, the inverter's AC charge current limit (number.ac_charge_current, 0–80 A, step 1). It is a limit on how much power the inverter diverts into the battery, so it caps battery charging without pretending to be a SOC target. Capability set_battery_charge_amps added for it (OQ-026, option A): set_charger_amps means an EV charger's pilot amps — different device, loop and fail-safe direction — so it was not reused. WHY NOTHING ELSE IS WRITABLE: (1) the integration exposes no export-limit number and no export-limit mode, so set_export_limit cannot be declared; (2) its two SOC numbers are charge/discharge CUTOFFS — a floor and a ceiling — not a target, so set_battery_target would invert the optimizer's intent; (3) its work-mode select changes the inverter's whole operating policy, which no capability in our vocabulary covers and which is not a setpoint. ENTITY IDS embed the inverter serial (unique_id = f'{serial}_{key}' on a device named 'LuxPower <serial>'), so an installed site must read them from the registry rather than trusting a README or this pack (C-23). Every control in that integration is marked experimental upstream and needs an owner/installer account; a viewer account can read and cannot write.",
+  "integration": {
+    "domain": "luxcloud",
+    "iot_class": "cloud_polling"
+  },
+  "licence": {
+    "integration_licence": "MIT (BeardedTech0o/ha-luxcloud, version 1.0.1)",
+    "tos_note": "LuxPower's cloud API is undocumented: no published terms of service, no published rate limits, no versioning or deprecation policy (OQ-025). Treat every endpoint as private and every quota as unknown; 30 s is the integration's own default poll and must not be shortened. Credentials live in Home Assistant's .storage in plaintext, per site (C-18)."
+  },
+  "sources": [
+    {
+      "url": "https://github.com/BeardedTech0o/ha-luxcloud",
+      "retrieved": "2026-11-08",
+      "note": "Source read at the commit cloned on 2026-11-08: manifest.json (domain luxcloud, iot_class cloud_polling, version 1.0.1, no requirements), const.py (DEFAULT_SCAN_INTERVAL = 30, API_URLS global/eu, WORK_MODES, INVERTER_STATUS), config_flow.py (username, password, serial_number, region; unique_id = serial), sensor.py (p_pv/p_battery/p_grid/p_load W MEASUREMENT, soc %, e_*_day kWh TOTAL_INCREASING, has_entity_name = True, unique_id = f'{serial}_{key}'), entity.py (device name 'LuxPower {serial}', model 'Solar Inverter'), number.py/switch.py/select.py (AC charge switch, three numbers, work mode select)."
+    }
+  ],
+  "bindings": {
+    "set_battery_charge_amps": {
+      "entity_id": "number.luxpower_replace_me_ac_charge_current",
+      "unit": "A",
+      "min": 0,
+      "max": 80,
+      "rate_limit_per_minute": 2,
+      "hysteresis": 2,
+      "consent_required": true,
+      "backing": "api",
+      "authority": "coarse",
+      "fail_safe_value": 0
+    }
+  }
+}

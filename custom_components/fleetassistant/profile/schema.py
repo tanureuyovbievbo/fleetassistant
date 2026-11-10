@@ -36,7 +36,7 @@ ELEMENT_KINDS = (
 #: Which control capabilities a given element kind may expose (C-09).
 ALLOWED_CAPABILITIES: dict[str, tuple[str, ...]] = {
     "grid": ("set_export_limit",),
-    "battery": ("set_battery_target", "set_export_limit"),
+    "battery": ("set_battery_target", "set_export_limit", "set_battery_charge_amps"),
     "ev_charger": ("set_charger_amps", "set_charging_schedule"),
     "thermostat": ("set_thermostat_setpoint",),
     "relay": ("shed_circuit",),
@@ -47,6 +47,10 @@ CAPABILITY_UNITS = {
     "set_export_limit": "kW",
     "set_battery_target": "%",
     "set_charger_amps": "A",
+    #: A battery's own charge-power limit, in amperes. Distinct from
+    #: ``set_charger_amps``, which is an EV charger's pilot-amp limit: different
+    #: device, different control loop, different fail-safe direction (OQ-026, A).
+    "set_battery_charge_amps": "A",
     "set_thermostat_setpoint": "F",
     "set_charging_schedule": "json",
     "shed_circuit": "bool",

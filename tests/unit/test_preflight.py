@@ -62,8 +62,11 @@ def test_device_packs_are_included_when_asked(tmp_path):
     report = run_preflight(
         EXAMPLES / "solark_gateway_primary.yaml", packs_root=REPO_ROOT / "device_packs", now=NOW
     )
-    # The examples directory is intentionally not a shipped pack set.
-    assert not [issue for issue in report.warnings if issue.code == "pack_available"]
+    # examples/ is not a shipped pack set, but every catalogue entry is offered —
+    # with the unverified flag spelled out, so no profile silently trusts one (OQ-023).
+    offered = [issue for issue in report.warnings if issue.code == "pack_available"]
+    assert [issue.path for issue in offered] == ["device_packs.luxpower"]
+    assert "verified=False" in offered[0].message
 
 
 def test_the_cli_exits_non_zero_and_prints_a_json_report(capsys):
