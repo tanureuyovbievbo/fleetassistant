@@ -12,13 +12,18 @@ current:
   step: gate                  # context-check | draft | verify | review | fix | gate | accepted
 
 next_action: >-
+  Platform note (2026-11-13): the VirtualBox HAOS VM is gone. The live instance now runs
+  in Docker (`C:\Users\Aft3rmath\homeassistant`, `http://localhost:8123`), carrying the
+  same `/config` — see docs/updates/2026-11-13-docker-platform-migration.md. Read "the VM"
+  below as "the Docker instance". The next action itself is unchanged.
+
   Ask the human gate for D04 (and D02) — this is the blocking item. Present RL-49 (the
   four `*_LIVE_VERIFIED` flags rest on one manual VM run and the contract suite still
   asserts constants), RL-50 (the repair compatibility sweep only runs below the declared
   floor, so no evidence holds it), RL-52 (every run so far used a VM with simulated data —
   no inverter, meter, battery, charger or thermostat has ever been connected) and OQ-024
   (HAEO 0.5.0 reads only `$/kWh`, so a non-USD site cannot run a priced plan) in one page.
-  If the human opens a LuxCloud account path instead, install it on the VM, read the real
+  If the human opens a LuxCloud account path instead, install it on the Docker instance, read the real
   entity ids from the registry and replace the `..._replace_me_...` ids in
   `device_packs/luxpower/pack.json` and
   `site_profiles/examples/luxpower_cloud_primary.json`, recording the observed units and
@@ -210,26 +215,32 @@ implemented:
 
 human_decisions_pending:
   - id: SPIKE-LIVE-ACCESS
-    topic: Run the live gate on the available HA VM (docs/ops/LIVE_TESTING.md Track A then B) so OQ-002/OQ-006/OQ-016/OQ-017/OQ-018/OQ-019 can close. 2026-11-08 status — SSH, install and hub write done (F-073..F-080); the element write is still blocked (RL-40..RL-42)
+    topic: Run the live gate on the Docker instance (docs/ops/LIVE_TESTING.md Track A then B) so OQ-002/OQ-006/OQ-016/OQ-017/OQ-018/OQ-019 can close. 2026-11-08 status — SSH, install and hub write done (F-073..F-080); the element write is still blocked (RL-40..RL-42). 2026-11-13 — the HAOS VM was deleted and its `/config` moved into a container; the same run can be repeated there with `docker compose up -d`
     needed_by: e04 acceptance
 
 last_session:
-  date: 2026-11-10
-  entry: docs/updates/2026-11-10-session-close.md
+  date: 2026-11-13
+  entry: docs/updates/2026-11-13-docker-platform-migration.md
   summary: >
-    Session 2026-11-08 to 2026-11-10 drove the first complete live run on the HAOS 18.4
-    VM (HA 2026.11.0, HAEO 0.5.0, entry 01M6Y6BK9JR2RMWJG0940Y0PTH): hub, five elements and
-    a policy subentry created through HAEO's own flows, both price sensors in $/kWh,
-    optimizer success at cost 0.0, re-apply a noop at seq 76. Nine defects surfaced by that
-    run were fixed and the four *_LIVE_VERIFIED flags flipped (F-084..F-094, S-051..S-052).
-    RL-45 (stale reference repairs, live-verified) and RL-53 (forecast staleness,
-    live-verified) closed; RL-44 audit I/O moved off the loop; RL-46..RL-52, RL-54, RL-55
-    opened. HAFO source-verified as a drop-in forecast source (F-098..F-102, S-057..S-060),
-    epic e13 (live-verified parity, R1a-live-parity) and e14 (forecast sources) created.
-    LuxPower catalogued as the first real device pack (F-104..F-109, S-061, RL-55) and
-    OQ-026 decided the same day (option A: set_battery_charge_amps, C-09 / D06 §1 /
-    ADR-0002 amended), so that pack carries exactly one coarse write. Six commits up to
-    21ec9ce; the catalogue work and its ledgers remain uncommitted. Nothing is pushed.
+    Platform change only — no integration code, no plan, no epic touched. The live test
+    instance moved off the VirtualBox HAOS 18.4 guest (the only VM on this host; no VMware
+    product is installed) into Docker: `homeassistant/home-assistant:latest` on
+    `http://localhost:8123`, `C:\Users\Aft3rmath\homeassistant\docker-compose.yml`,
+    `./config:/config`. The guest was powered off with no snapshots, so `/config` was
+    extracted offline — VDI cloned to RAW, loop-mounted in WSL2, partition 8
+    (`hassos-data`) read read-only at `/supervisor/homeassistant` — and verified after the
+    move: users intact, 59 `haeo` + 6 `template` + 2 `fleetassistant` entities, the pinned
+    `sensor.fleetassistant_haos_vm_live_price_import/_export`, the optimizer running, the
+    audit file appending, no errors. Two container-only fixes were needed: the
+    Supervisor-only `hassio` config entry (took `backup`/`usb`/`bluetooth`/`cloud`/
+    `default_config` down with it) and `.storage/http` `server_port` 80 → 8123. The VM was
+    then deleted; the old disk is archived at `V:\ha-backup\haos_ova-18.4-vm-2026-11-13.vdi`
+    and the extracted config at
+    `C:\Users\Aft3rmath\homeassistant\migration\config-haos-2026-11-10`. Facts F-110..F-112,
+    sources S-062..S-063, OQ-027 (the bed still names the VM in `site.id: haos_vm_live` and
+    the pinned price entity ids). Track B, VERSION_MATRIX and the CHANGELOG now describe the
+    Docker route. No integration code changed and the contract suite stays green (359 passed).
+    Committed on `chore/docker-platform-migration` and pushed; `main` untouched.
 
 decisions:
   - id: OQ-026

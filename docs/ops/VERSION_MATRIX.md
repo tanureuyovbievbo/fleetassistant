@@ -2,9 +2,13 @@
 
 A fleet site is a stack of four independently released things. The matrix records
 which combination we have tested; anything outside it is unsupported, not merely
-unlucky. The combination recorded below was tested on a VM with simulated entities
-and no hardware — it says which software versions interoperate, not that a physical
-site works (RL-52).
+unlucky. The combination recorded below was tested on a throw-away instance with
+simulated entities and no hardware — it says which software versions interoperate, not
+that a physical site works (RL-52).
+
+That instance is a Docker container since 2026-11-13 (`homeassistant/home-assistant:latest`,
+`C:\Users\Aft3rmath\homeassistant`), carrying the `/config` of the HAOS 18.4 VM the earlier
+runs used. See `docs/updates/2026-11-13-docker-platform-migration.md`.
 
 | Layer | What it is | Where the pin lives |
 | --- | --- | --- |
@@ -28,7 +32,7 @@ behaving as recorded, which is the signal to flip the verification booleans.
 
 ## How a combination becomes supported
 
-The full procedure, including the VM route, is [LIVE_TESTING.md](LIVE_TESTING.md).
+The full procedure, including the Docker instance route, is [LIVE_TESTING.md](LIVE_TESTING.md).
 
 1. Install HA 2026.1.1 and HAEO v0.5.0 on a scratch instance.
 2. Run `pytest -m live` with `HAEO_VERSION=0.5.0` (`.github/workflows/haeo-contract.yml`).

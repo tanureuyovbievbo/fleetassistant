@@ -1,6 +1,6 @@
 # Live status per epic. Update on every status change (see docs/WORKFLOW.md).
 schema_version: 1
-updated: 2026-11-10
+updated: 2026-11-13
 epics:
   e00: { status: accepted, accepted_on: 2026-11-05, note: "bootstrap, docs only" }
   e01: { status: in-progress, note: "architecture spec drafted; rejected-alternatives section still to review" }
@@ -15,7 +15,8 @@ epics:
       contract path is now runnable: Python 3.13 + pytest-homeassistant-custom-component
       0.13.306 (the release pinning HA 2026.1.1) + HAEO cloned at the tag, with a stack
       assertion before the run (F-066..F-071, docs/ops/LIVE_TESTING.md). No release tag
-      yet, so HACS cannot install this repo; the VM route copies the folder.
+      yet, so HACS cannot install this repo; the Docker route copies the folder
+      (`docker cp`, docs/ops/LIVE_TESTING.md §3.3).
   e03:
     status: in-progress
     note: "schema v1 + validator + 3 examples + 4 invalid fixtures implemented and tested; published JSON Schema synced by tests"

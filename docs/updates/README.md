@@ -31,3 +31,4 @@ One file per working session: `YYYY-MM-DD-<short-slug>.md`. Copy [`_TEMPLATE.md`
 | 2026-11-08 | [2026-11-08-rl45-stale-reference-repairs.md](2026-11-08-rl45-stale-reference-repairs.md) | RL-45: repairs follow the issue registry, not memory; live-verified (F-095..F-097, S-053..S-056). |
 | 2026-11-08 | [2026-11-08-luxpower-catalogue.md](2026-11-08-luxpower-catalogue.md) | First real device pack (LuxPower/LuxCloud), read-only support, OQ-026, then option A: one coarse write. |
 | 2026-11-10 | [2026-11-10-session-close.md](2026-11-10-session-close.md) | Session close: gate packet, what is committed, what waits on a human. |
+| 2026-11-13 | [2026-11-13-docker-platform-migration.md](2026-11-13-docker-platform-migration.md) | Live platform moved from the VirtualBox HAOS VM to Docker; config extracted offline and verified; OQ-027. |

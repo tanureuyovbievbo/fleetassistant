@@ -1,4 +1,4 @@
-# Live testing — VM and CI
+# Live testing — Docker instance and CI
 
 The offline suite (`python -m pytest -q`) proves the core logic without Home
 Assistant. `tools/preflight.py` proves a site profile compiles. Neither proves
@@ -7,20 +7,28 @@ that HAEO accepts what the bridge writes. Only two things do:
 | Track | What it proves | Writes to a device? |
 | --- | --- | --- |
 | **A. Live contract run** (`pytest -m live`) | HAEO's surface and our flow port behave as recorded, in a throw-away Home Assistant runtime | no |
-| **B. VM run** (this document, part 3) | the integration loads, onboards and publishes in a real instance | no, while `apply_haeo_plan` is off |
+| **B. Instance run** (this document, part 3) | the integration loads, onboards and publishes in a real instance | no, while `apply_haeo_plan` is off |
 | **C. First real apply** (part 4) | a compiled plan provisions HAEO through HAEO's own flows | HAEO config only; devices only once `dispatch_enabled` is on |
 
-Both tracks are needed. A green contract run with no VM run leaves the HA glue
-(the config flow, the repair issues, the price sensors) unproven; a VM run
+Both tracks are needed. A green contract run with no instance run leaves the HA glue
+(the config flow, the repair issues, the price sensors) unproven; an instance run
 without a contract run exercises a bridge whose facts are still guesses.
+
+**Platform (changed 2026-11-13).** Track B runs in a Docker container, not a virtual
+machine. `C:\Users\Aft3rmath\homeassistant\docker-compose.yml` starts
+`homeassistant/home-assistant:latest` with `8123:8123` and `./config:/config`; that
+`./config` is the `/config` carried over from the now-deleted HAOS 18.4 VM, so the
+fleetassistant, HAEO, LuxCloud and `ha_mcp_tools` installs and every stored entry came
+with it (see `docs/updates/2026-11-13-docker-platform-migration.md`). Where the steps
+below say "VM", read "the container", and where they say "snapshot", back up `./config`.
 
 **Scope of this evidence: simulated data only.** Every run described in this file used
 synthetic entities — Home Assistant `template` sensors over hand-written numbers (a flat
 load, a flat PV series, a constant grid price) and a profile that references nothing else.
 No real inverter, energy meter, battery, charger, heat pump or thermostat has ever been
 connected, no vendor cloud API has been called with real credentials, and no device pack
-has been verified against hardware. The VM proves the Home Assistant ↔ HAEO seam; it says
-nothing about a physical site (RL-52).
+has been verified against hardware. That instance proves the Home Assistant ↔ HAEO seam; it
+says nothing about a physical site (RL-52).
 
 ## Pinned stack
 
@@ -105,24 +113,32 @@ Two known limits of Track A, recorded as RL-35 and RL-38:
 - The suite drives the flow port, not `apply_plan`. A full plan reaching a live
   hub is proven by Track B/C, by hand.
 
-## 3. Track B — the VM run
+## 3. Track B — the instance run
 
-### 3.1 Snapshot first
+### 3.1 Back up the config first
 
-Take a VM snapshot. The rollback table in `docs/ops/VERSION_MATRIX.md` assumes you
-can return to a known image, and the first apply edits HAEO's config entries.
+The rollback table in `docs/ops/VERSION_MATRIX.md` assumes you can return to a known
+state, and the first apply edits HAEO's config entries. In Docker that state is the
+config directory:
+
+```bash
+docker compose -f C:/Users/Aft3rmath/homeassistant/docker-compose.yml stop
+cp -a C:/Users/Aft3rmath/homeassistant/config C:/Users/Aft3rmath/homeassistant/config-before-run
+docker compose -f C:/Users/Aft3rmath/homeassistant/docker-compose.yml up -d
+```
 
 ### 3.2 Install HAEO
 
 Install HAEO v0.5.0 through HACS (custom repository, tag `v0.5.0`) or copy
-`custom_components/haeo` into the VM. Then open HAEO's own UI and create **one
-hub by hand**.
+`custom_components/haeo` into the config directory. Then open HAEO's own UI and create
+**one hub by hand**.
 
 Why by hand: `test_port_creates_an_element_subentry` assumes a hub exists, and
 ADR-0024 (discovery before creation) means fleetassistant reads HAEO's state
-before it writes any. On HAOS the Supervisor installs `highspy`/`numpy` from
-HAEO's manifest (F-071); on a Container/Core VM install them into HA's Python
-yourself.
+before it writes any. Home Assistant installs `highspy`/`numpy` from HAEO's manifest by
+itself in both a container and on HAOS (F-071); the Container image is musl-based and
+points pip at HA's musllinux wheel index, so the sdist never has to build. If the install
+is refused, `docker exec homeassistant pip install highspy numpy` is the manual fallback.
 
 ### 3.3 Install fleetassistant
 
@@ -130,12 +146,15 @@ There is no `v*` tag in this repository yet (`git tag -l` is empty), so there is
 no release asset for HACS to download. Copy the folder instead:
 
 ```bash
-# from the repo root, onto the VM's config share, e.g.
-scp -r custom_components/fleetassistant <vm>:/config/custom_components/fleetassistant
+# from the repo root, into the running container's config directory
+docker cp custom_components/fleetassistant homeassistant:/config/custom_components/fleetassistant
+docker exec homeassistant ha core check
+docker restart homeassistant
 ```
 
 Home Assistant only looks in `<config directory>/custom_components/<domain>`
-(F-069). On HAOS `<config directory>` is `/config`. Restart Home Assistant, then
+(F-069). `<config directory>` is `/config` inside the container, which is
+`C:\Users\Aft3rmath\homeassistant\config` on the host. Restart Home Assistant, then
 **Settings → Devices & Services → Add integration → fleetassistant**.
 
 The form asks for `site_name`, `site_id` and `deployment_profile`

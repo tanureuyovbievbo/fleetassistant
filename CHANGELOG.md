@@ -20,6 +20,16 @@ All notable changes to this project are documented here. The format follows [Kee
   and its revisit trigger are recorded in the ADR amendment.
 
 ### Changed
+- The live test platform is a Docker container, not a virtual machine (2026-11-13). The
+  HAOS 18.4 VirtualBox guest that hosted every Track B run up to 2026-11-10 was deleted; its
+  `/config` — the fleetassistant, HAEO, LuxCloud and `ha_mcp_tools` installs, the stored
+  config entries, the price sensors and the 51 MB recorder database — now runs unchanged in
+  `homeassistant/home-assistant:latest` on `http://localhost:8123`. No integration code
+  changed. `docs/ops/LIVE_TESTING.md` Track B is rewritten for `docker compose` (back up
+  `./config` instead of snapshotting a VM; `docker cp` instead of `scp`), `VERSION_MATRIX.md`
+  names the new instance, and `docs/updates/2026-11-13-docker-platform-migration.md` records
+  the extraction and the two container-only fixes (Supervisor-only `hassio` entry removed,
+  `.storage/http` `server_port` 80 → 8123).
 - The updates index (`docs/updates/README.md`) is maintained again: every session entry
   from 2026-11-05 onward is listed with a one-line summary, so the newest row is the
   handoff note.
